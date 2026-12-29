@@ -28,8 +28,12 @@ public class LookSettings : MonoBehaviour
     private void Update()
     {
         if (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame)
-            SetOpen(!IsOpen);
-        else if (!IsOpen && Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame)
+        {
+            var inventory = GetComponent<PlayerInventory>();
+            if (inventory != null && inventory.IsOpen) inventory.SetOpen(false);
+            else SetOpen(!IsOpen);
+        }
+        else if (!IsOpen && !(TryGetComponent(out PlayerInventory bag) && bag.IsOpen) && Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame)
             SetOpen(false);
     }
 

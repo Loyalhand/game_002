@@ -22,6 +22,9 @@ public class PlayerStamina : MonoBehaviour
         BuildBar();
     }
 
+    // True from running out until stamina reaches the recovery threshold.
+    public bool IsExhausted => exhausted;
+
     // Call once per frame while trying to sprint. Returns false if there isn't any stamina to use.
     public bool TryUse()
     {

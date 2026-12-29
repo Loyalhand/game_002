@@ -2,10 +2,13 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 
 [RequireComponent(typeof(LookSettings), typeof(CharacterController), typeof(PlayerStamina))]
+[RequireComponent(typeof(PlayerInventory))]
 public class PlayerMovement : MonoBehaviour
 {
     [SerializeField] private float speed = 5f;
     [SerializeField] private float sprintSpeed = 8f;
+    [Tooltip("Speed multiplier while exhausted.")]
+    [SerializeField, Range(0.1f, 1f)] private float exhaustedSpeedMultiplier = 0.5f;
     [SerializeField] private float jumpHeight = 1.3f;
     [SerializeField] private float gravity = 20f;
     private float verticalVelocity;
@@ -52,7 +55,7 @@ public class PlayerMovement : MonoBehaviour
     private void Move()
     {
         Keyboard keyboard = Keyboard.current;
-        bool canInput = keyboard != null && !settings.IsOpen;
+        bool canInput = keyboard != null && !settings.IsOpen && !GetComponent<PlayerInventory>().IsOpen;
 
         Vector3 direction = Vector3.zero;
         if (canInput)
@@ -75,6 +78,7 @@ public class PlayerMovement : MonoBehaviour
         // Stamina is only spent when actually moving.
         bool sprinting = canInput && keyboard.leftShiftKey.isPressed && direction != Vector3.zero && stamina.TryUse();
         float currentSpeed = sprinting ? sprintSpeed : speed;
+        if (stamina.IsExhausted) currentSpeed = speed * exhaustedSpeedMultiplier;
         Vector3 velocity = transform.rotation * direction.normalized * currentSpeed;
         velocity.y = verticalVelocity;
 

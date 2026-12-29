@@ -1,13 +1,15 @@
 using UnityEngine;
 using UnityEngine.InputSystem;
 
-[RequireComponent(typeof(LookSettings), typeof(CharacterController))]
+[RequireComponent(typeof(LookSettings), typeof(CharacterController), typeof(PlayerStamina))]
 public class PlayerMovement : MonoBehaviour
 {
     [SerializeField] private float speed = 5f;
+    [SerializeField] private float sprintSpeed = 8f;
     [SerializeField] private float jumpHeight = 1.3f;
     [SerializeField] private float gravity = 20f;
     private float verticalVelocity;
+    private PlayerStamina stamina;
     private LookSettings settings;
 
     private CharacterController controller;
@@ -20,6 +22,7 @@ public class PlayerMovement : MonoBehaviour
         eye = GetComponentInChildren<Camera>().transform;
         settings = GetComponent<LookSettings>();
         controller = GetComponent<CharacterController>();
+        stamina = GetComponent<PlayerStamina>();
         yaw = transform.eulerAngles.y;
     }
 
@@ -69,7 +72,10 @@ public class PlayerMovement : MonoBehaviour
         verticalVelocity -= gravity * Time.deltaTime;
 
         // Relative to where the body faces, so looking up or down doesn't lift you off the ground.
-        Vector3 velocity = transform.rotation * direction.normalized * speed;
+        // Stamina is only spent when actually moving.
+        bool sprinting = canInput && keyboard.leftShiftKey.isPressed && direction != Vector3.zero && stamina.TryUse();
+        float currentSpeed = sprinting ? sprintSpeed : speed;
+        Vector3 velocity = transform.rotation * direction.normalized * currentSpeed;
         velocity.y = verticalVelocity;
 
         // CharacterController.Move stops at colliders and slides along them.

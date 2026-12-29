@@ -1,11 +1,16 @@
 using UnityEngine;
 using UnityEngine.InputSystem;
 
+[RequireComponent(typeof(LookSettings), typeof(CharacterController))]
 public class PlayerMovement : MonoBehaviour
 {
     [SerializeField] private float speed = 5f;
-    [SerializeField] private float mouseSensitivity = 0.1f;
+    [SerializeField] private float jumpHeight = 1.3f;
+    [SerializeField] private float gravity = 20f;
+    private float verticalVelocity;
+    private LookSettings settings;
 
+    private CharacterController controller;
     private Transform eye;
     private float yaw;
     private float pitch;
@@ -13,8 +18,9 @@ public class PlayerMovement : MonoBehaviour
     private void Start()
     {
         eye = GetComponentInChildren<Camera>().transform;
+        settings = GetComponent<LookSettings>();
+        controller = GetComponent<CharacterController>();
         yaw = transform.eulerAngles.y;
-        LockCursor(true);
     }
 
     private void Update()
@@ -28,14 +34,10 @@ public class PlayerMovement : MonoBehaviour
         Mouse mouse = Mouse.current;
         if (mouse == null) return;
 
-        // Escape frees the cursor, clicking captures it again.
-        if (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame) LockCursor(false);
-        else if (mouse.leftButton.wasPressedThisFrame) LockCursor(true);
-
-        if (Cursor.lockState != CursorLockMode.Locked) return;
+        if (settings.IsOpen || Cursor.lockState != CursorLockMode.Locked) return;
 
         // Mouse delta is already per frame, so no Time.deltaTime here.
-        Vector2 delta = mouse.delta.ReadValue() * mouseSensitivity;
+        Vector2 delta = mouse.delta.ReadValue() * settings.mouseSensitivity;
         yaw += delta.x;
         pitch = Mathf.Clamp(pitch - delta.y, -89f, 89f);
 
@@ -47,22 +49,31 @@ public class PlayerMovement : MonoBehaviour
     private void Move()
     {
         Keyboard keyboard = Keyboard.current;
-        if (keyboard == null) return;
+        bool canInput = keyboard != null && !settings.IsOpen;
 
         Vector3 direction = Vector3.zero;
-        if (keyboard.aKey.isPressed) direction.x -= 1f;
-        if (keyboard.dKey.isPressed) direction.x += 1f;
-        if (keyboard.sKey.isPressed) direction.z -= 1f;
-        if (keyboard.wKey.isPressed) direction.z += 1f;
+        if (canInput)
+        {
+            if (keyboard.aKey.isPressed) direction.x -= 1f;
+            if (keyboard.dKey.isPressed) direction.x += 1f;
+            if (keyboard.sKey.isPressed) direction.z -= 1f;
+            if (keyboard.wKey.isPressed) direction.z += 1f;
+        }
+
+        // A small downward speed on the ground keeps isGrounded reliable.
+        if (controller.isGrounded && verticalVelocity < 0f) verticalVelocity = -2f;
+
+        if (canInput && controller.isGrounded && keyboard.spaceKey.wasPressedThisFrame)
+            verticalVelocity = Mathf.Sqrt(2f * gravity * jumpHeight);
+
+        verticalVelocity -= gravity * Time.deltaTime;
 
         // Relative to where the body faces, so looking up or down doesn't lift you off the ground.
-        Vector3 move = transform.rotation * direction.normalized;
-        transform.position += move * (speed * Time.deltaTime);
-    }
+        Vector3 velocity = transform.rotation * direction.normalized * speed;
+        velocity.y = verticalVelocity;
 
-    private static void LockCursor(bool locked)
-    {
-        Cursor.lockState = locked ? CursorLockMode.Locked : CursorLockMode.None;
-        Cursor.visible = !locked;
+        // CharacterController.Move stops at colliders and slides along them.
+        CollisionFlags hit = controller.Move(velocity * Time.deltaTime);
+        if ((hit & CollisionFlags.Above) != 0 && verticalVelocity > 0f) verticalVelocity = 0f;
     }
 }

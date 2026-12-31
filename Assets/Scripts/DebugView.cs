@@ -30,6 +30,115 @@ public class DebugView : MonoBehaviour
     private Material lineMaterial;
     private string zoneLabel = "";
 
+    private readonly Dictionary<Collider, LineRenderer> hitboxes = new Dictionary<Collider, LineRenderer>();
+    private readonly List<Vector3> path = new List<Vector3>();
+
+    // Adds an outline for every enemy collider an attack can hit, and removes those of dead enemies.
+    private void RefreshHitboxes()
+    {
+        foreach (var enemy in FindObjectsByType<Enemy>())
+            foreach (var shape in enemy.GetComponentsInChildren<Collider>())
+            {
+                bool hittable = !shape.isTrigger && (Physics.DefaultRaycastLayers & (1 << shape.gameObject.layer)) != 0;
+                if (hittable && !hitboxes.ContainsKey(shape)) hitboxes[shape] = NewLine("EnemyHitbox", Color.cyan, 0.02f);
+            }
+
+        var gone = new List<Collider>();
+        foreach (var pair in hitboxes)
+            if (pair.Key == null) gone.Add(pair.Key);
+        foreach (var shape in gone)
+        {
+            if (hitboxes[shape] != null) Destroy(hitboxes[shape].gameObject);
+            hitboxes.Remove(shape);
+        }
+    }
+
+    // Every frame, so the outlines stay on moving enemies.
+    private void LateUpdate()
+    {
+        foreach (var pair in hitboxes)
+        {
+            Collider shape = pair.Key;
+            LineRenderer line = pair.Value;
+            if (line == null) continue;
+            line.enabled = visible && shape != null && shape.enabled && shape.gameObject.activeInHierarchy;
+            if (!line.enabled) continue;
+            TraceShape(shape);
+            line.positionCount = path.Count;
+            for (int i = 0; i < path.Count; i++) line.SetPosition(i, path[i]);
+        }
+    }
+
+    // Fills the path with the collider's real shape. Shapes other than capsules, spheres and boxes get a plain box.
+    private void TraceShape(Collider shape)
+    {
+        path.Clear();
+        Transform t = shape.transform;
+        Vector3 scale = t.lossyScale;
+        scale = new Vector3(Mathf.Abs(scale.x), Mathf.Abs(scale.y), Mathf.Abs(scale.z));
+        if (shape is CapsuleCollider capsule)
+        {
+            int up = capsule.direction, side = (up + 1) % 3, front = (up + 2) % 3;
+            float radius = capsule.radius * Mathf.Max(scale[side], scale[front]);
+            float straight = Mathf.Max(0f, capsule.height * scale[up] / 2f - radius);
+            TraceCapsule(t.TransformPoint(capsule.center), t.rotation * Axis(up), t.rotation * Axis(side), t.rotation * Axis(front), radius, straight);
+        }
+        else if (shape is SphereCollider sphere)
+            TraceCapsule(t.TransformPoint(sphere.center), t.up, t.right, t.forward, sphere.radius * Mathf.Max(scale.x, scale.y, scale.z), 0f);
+        else
+        {
+            var box = shape as BoxCollider;
+            Vector3 center = box != null ? box.center : shape.bounds.center;
+            Vector3 half = box != null ? box.size / 2f : shape.bounds.extents;
+            foreach (int c in BoxPath)
+            {
+                Vector3 corner = center + Vector3.Scale(half, new Vector3((c & 1) == 0 ? -1 : 1, (c & 2) == 0 ? -1 : 1, (c & 4) == 0 ? -1 : 1));
+                path.Add(box != null ? t.TransformPoint(corner) : corner);
+            }
+        }
+    }
+
+    private static Vector3 Axis(int index) => index == 0 ? Vector3.right : index == 1 ? Vector3.up : Vector3.forward;
+
+    // One path: a ring at each end of the straight part, and two outlines over the top and bottom.
+    private void TraceCapsule(Vector3 center, Vector3 up, Vector3 side, Vector3 front, float radius, float straight)
+    {
+        radius += 0.01f; // Just outside the model, so the lines aren't buried in it.
+        Vector3 top = center + up * straight, bottom = center - up * straight;
+        Arc(top, side, front, radius, 0f, 360f);
+        Arc(top, side, up, radius, 0f, 180f);
+        Arc(bottom, side, up, radius, 180f, 360f);
+        Arc(bottom, side, front, radius, 0f, 360f);
+        Arc(top, side, up, radius, 0f, 90f);
+        Arc(top, front, up, radius, 90f, 180f);
+        Arc(bottom, front, up, radius, 180f, 360f);
+        Arc(top, front, up, radius, 0f, 90f);
+    }
+
+    private void Arc(Vector3 center, Vector3 x, Vector3 y, float radius, float start, float end)
+    {
+        int steps = Mathf.CeilToInt((end - start) / 15f);
+        for (int i = 0; i <= steps; i++)
+        {
+            float angle = Mathf.Lerp(start, end, (float)i / steps) * Mathf.Deg2Rad;
+            path.Add(center + (x * Mathf.Cos(angle) + y * Mathf.Sin(angle)) * radius);
+        }
+    }
+
+    private LineRenderer NewLine(string lineName, Color color, float width)
+    {
+        if (lineMaterial == null) lineMaterial = new Material(Shader.Find("Sprites/Default"));
+        var line = new GameObject(lineName).AddComponent<LineRenderer>();
+        line.transform.SetParent(transform);
+        line.sharedMaterial = lineMaterial;
+        line.widthMultiplier = width;
+        line.startColor = line.endColor = color;
+        return line;
+    }
+
+    // One path that covers all twelve edges of a box.
+    private static readonly int[] BoxPath = { 0, 1, 3, 2, 0, 4, 5, 1, 5, 7, 3, 7, 6, 2, 6, 4 };
+
     private void RefreshOutlines()
     {
         foreach (var zone in Resources.FindObjectsOfTypeAll<SafeZone>()) Outline(zone, Color.green);
@@ -41,23 +150,16 @@ public class DebugView : MonoBehaviour
         if (!zone.gameObject.scene.IsValid() || !zone.TryGetComponent(out Collider area)) return;
         if (!outlines.TryGetValue(area, out LineRenderer line) || line == null)
         {
-            if (lineMaterial == null) lineMaterial = new Material(Shader.Find("Sprites/Default"));
-            line = new GameObject("ZoneOutline").AddComponent<LineRenderer>();
-            line.transform.SetParent(transform);
-            line.sharedMaterial = lineMaterial;
-            line.widthMultiplier = 0.04f;
-            line.startColor = line.endColor = color;
+            line = NewLine("ZoneOutline", color, 0.04f);
             outlines[area] = line;
         }
         line.enabled = area.enabled && area.gameObject.activeInHierarchy;
 
-        // One path that covers all twelve edges of the box.
         Bounds b = area.bounds;
-        int[] corners = { 0, 1, 3, 2, 0, 4, 5, 1, 5, 7, 3, 7, 6, 2, 6, 4 };
-        line.positionCount = corners.Length;
-        for (int i = 0; i < corners.Length; i++)
+        line.positionCount = BoxPath.Length;
+        for (int i = 0; i < BoxPath.Length; i++)
         {
-            int c = corners[i];
+            int c = BoxPath[i];
             line.SetPosition(i, new Vector3((c & 1) == 0 ? b.min.x : b.max.x, (c & 2) == 0 ? b.min.y : b.max.y, (c & 4) == 0 ? b.min.z : b.max.z));
         }
     }
@@ -117,6 +219,7 @@ public class DebugView : MonoBehaviour
         if (Time.unscaledTime < nextRefresh) return;
         nextRefresh = Time.unscaledTime + 0.2f;
         RefreshOutlines();
+        RefreshHitboxes();
         Refresh();
     }
 

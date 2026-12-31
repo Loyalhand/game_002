@@ -58,14 +58,74 @@ public class PlayerAttack : MonoBehaviour
         {
             Enemy enemy = other.GetComponentInParent<Enemy>();
             if (enemy == null || struck.Contains(enemy)) continue;
-            // Walls between you and the enemy block the hit.
-            if (Physics.Linecast(eye.position, other.bounds.center, out RaycastHit block, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)
-                && block.collider.GetComponentInParent<Enemy>() == null) continue;
+            if (!CanReach(eye, other, center, half)) continue;
             struck.Add(enemy);
             enemy.TakeDamage(Equipped != null ? Equipped.Damage : FistDamage);
         }
 
         if (DebugView.IsActive) Show(center, half, struck.Count > 0);
+    }
+
+    // True if any part of the enemy inside the attack box is in the open: head, legs or one side.
+    private static bool CanReach(Transform eye, Collider target, Vector3 center, Vector3 half)
+    {
+        if (IsClear(eye.position, target.bounds.center, target)) return true;
+
+        // The part of the attack box the enemy fills, as seen from the camera.
+        Bounds bounds = target.bounds;
+        Vector3 min = Vector3.positiveInfinity, max = Vector3.negativeInfinity;
+        for (int i = 0; i < 8; i++)
+        {
+            var corner = new Vector3((i & 1) == 0 ? -1 : 1, (i & 2) == 0 ? -1 : 1, (i & 4) == 0 ? -1 : 1);
+            Vector3 local = eye.InverseTransformPoint(bounds.center + Vector3.Scale(bounds.extents, corner));
+            min = Vector3.Min(min, local);
+            max = Vector3.Max(max, local);
+        }
+        min = Vector3.Max(min, center - half);
+        max = Vector3.Min(max, center + half);
+
+        // Look at a grid of spots across that area.
+        const int Spots = 9;
+        float depth = (min.z + max.z) / 2f;
+        var box = new Bounds(center, half * 2f + Vector3.one * 0.01f);
+        for (int x = 0; x < Spots; x++)
+            for (int y = 0; y < Spots; y++)
+            {
+                var spot = new Vector3(Mathf.Lerp(min.x, max.x, (x + 0.5f) / Spots), Mathf.Lerp(min.y, max.y, (y + 0.5f) / Spots), depth);
+                Vector3 end = eye.TransformPoint(spot * ((center.z + half.z) / depth));
+                if (IsClear(eye.position, end, target, out Vector3 touched) && box.Contains(eye.InverseTransformPoint(touched))) return true;
+            }
+        return false;
+    }
+
+    // True if nothing solid is between the camera and the target's centre.
+    private static bool IsClear(Vector3 from, Vector3 to, Collider target)
+    {
+        Trace(from, to, target, out float targetDistance, out float blockDistance);
+        // The line never touches the target when the camera is inside it.
+        return Mathf.Min(targetDistance, Vector3.Distance(from, to)) <= blockDistance;
+    }
+
+    // True if the line touches the target before anything solid.
+    private static bool IsClear(Vector3 from, Vector3 to, Collider target, out Vector3 touched)
+    {
+        Trace(from, to, target, out float targetDistance, out float blockDistance);
+        bool clear = !float.IsInfinity(targetDistance) && targetDistance <= blockDistance;
+        touched = clear ? from + (to - from).normalized * targetDistance : from;
+        return clear;
+    }
+
+    // Distances to the target and to the nearest solid thing. Enemies and items never block.
+    private static void Trace(Vector3 from, Vector3 to, Collider target, out float targetDistance, out float blockDistance)
+    {
+        targetDistance = blockDistance = float.PositiveInfinity;
+        Vector3 line = to - from;
+        foreach (var hit in Physics.RaycastAll(from, line.normalized, line.magnitude, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+        {
+            if (hit.collider == target) targetDistance = hit.distance;
+            else if (hit.collider.GetComponentInParent<Enemy>() == null && hit.collider.GetComponentInParent<Item>() == null)
+                blockDistance = Mathf.Min(blockDistance, hit.distance);
+        }
     }
 
     // Draws the box for a moment: red if it hit something, yellow if not.

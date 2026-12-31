@@ -49,7 +49,7 @@ public class PlayerAttack : MonoBehaviour
 
         Box box = FullBox();
         var struck = FindTargets(box.Eye, box.Center, box.Half, out float depth);
-        foreach (var enemy in struck) enemy.TakeDamage(Equipped != null ? Equipped.Damage : stats.PunchDamage);
+        foreach (var enemy in struck) enemy.TakeDamage(stats.AttackDamage(Equipped));
 
         LastSwing = Shorten(box, depth);
         LastSwingHit = struck.Count > 0;
@@ -66,7 +66,7 @@ public class PlayerAttack : MonoBehaviour
 
     private Box FullBox()
     {
-        float reach = Equipped != null ? Equipped.Range : stats.fistReach;
+        float reach = stats.attackReach * (Equipped != null ? Equipped.ReachMultiplier : 1f);
         float start = Mathf.Min(Near, reach / 2f);
         var half = new Vector3(stats.attackWidth, stats.attackHeight, reach - start) / 2f;
         return new Box

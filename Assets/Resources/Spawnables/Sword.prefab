@@ -144,6 +144,10 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::Weapon
   weaponClass: 0
-  damage: 30
-  range: 2.5
+  baseDamage: 30
+  strengthScaling: 1
+  dexterityScaling: 0
+  intelligenceScaling: 0
+  enduranceScaling: 0
+  reachMultiplier: 3.125
   cooldown: 0.5

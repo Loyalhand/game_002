@@ -1,17 +1,32 @@
 using UnityEngine;
+using UnityEngine.Serialization;
 
-// A pick-up item with its own damage. Any player class can equip it.
+// A pick-up item with its own base damage. Any player class can equip it.
 [RequireComponent(typeof(Item))]
 public class Weapon : MonoBehaviour
 {
     [SerializeField] private ClassType weaponClass = ClassType.Warrior;
-    [SerializeField, Min(0f)] private float damage = 30f;
+    [Tooltip("Multiplied by the scaling below.")]
+    [FormerlySerializedAs("damage")]
+    [SerializeField, Min(0f)] private float baseDamage = 30f;
 
-    [SerializeField, Min(1f)] private float range = 2.5f;
+    [Header("Damage scaling (how much each stat counts)")]
+    [SerializeField, Min(0f)] private float strengthScaling = 1f;
+    [SerializeField, Min(0f)] private float dexterityScaling = 0f;
+    [SerializeField, Min(0f)] private float intelligenceScaling = 0f;
+    [SerializeField, Min(0f)] private float enduranceScaling = 0f;
+
+
+    [Tooltip("Multiplies the player's attack reach.")]
+    [SerializeField, Min(0.1f)] private float reachMultiplier = 1f;
     [SerializeField, Min(0.05f)] private float cooldown = 0.5f;
 
-    public float Range => range;
+    public float ReachMultiplier => reachMultiplier;
     public float Cooldown => cooldown;
     public ClassType WeaponClass => weaponClass;
-    public float Damage => damage;
+    public float StrengthScaling => strengthScaling;
+    public float DexterityScaling => dexterityScaling;
+    public float IntelligenceScaling => intelligenceScaling;
+    public float EnduranceScaling => enduranceScaling;
+    public float BaseDamage => baseDamage;
 }

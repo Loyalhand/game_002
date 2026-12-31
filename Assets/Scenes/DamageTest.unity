@@ -1067,8 +1067,12 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::Weapon
   weaponClass: 3
-  damage: 45
-  range: 4
+  baseDamage: 45
+  strengthScaling: 0
+  dexterityScaling: 0
+  intelligenceScaling: 1
+  enduranceScaling: 0
+  reachMultiplier: 5
   cooldown: 0.9
 --- !u!114 &764488044
 MonoBehaviour:
@@ -1392,37 +1396,50 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::PlayerStats
   warrior:
-    healthMultiplier: 1
     strengthMultiplier: 2
+    intelligenceMultiplier: 0.8
+    dexterityMultiplier: 1
+    vitalityMultiplier: 1
+    enduranceMultiplier: 1.2
     speedMultiplier: 1
     jumpMultiplier: 1
-    staminaMultiplier: 1
     weightMultiplier: 1.2
     weightThreshold: 0.7
   tank:
-    healthMultiplier: 1.5
     strengthMultiplier: 3
+    intelligenceMultiplier: 0.6
+    dexterityMultiplier: 0.7
+    vitalityMultiplier: 1.5
+    enduranceMultiplier: 0.9
     speedMultiplier: 1
     jumpMultiplier: 0.8
-    staminaMultiplier: 1
     weightMultiplier: 1.5
     weightThreshold: 0.8
   rogue:
-    healthMultiplier: 0.75
     strengthMultiplier: 1.5
-    speedMultiplier: 1
+    intelligenceMultiplier: 1.1
+    dexterityMultiplier: 1.6
+    vitalityMultiplier: 0.75
+    enduranceMultiplier: 1.4
+    speedMultiplier: 0.8
     jumpMultiplier: 1.3
-    staminaMultiplier: 1
     weightMultiplier: 0.8
     weightThreshold: 0.6
   mage:
-    healthMultiplier: 0.6
     strengthMultiplier: 1
+    intelligenceMultiplier: 2
+    dexterityMultiplier: 0.9
+    vitalityMultiplier: 0.6
+    enduranceMultiplier: 0.8
     speedMultiplier: 1
     jumpMultiplier: 1.1
-    staminaMultiplier: 1
     weightMultiplier: 0.6
     weightThreshold: 0.5
+  baseStrength: 10
+  baseIntelligence: 10
+  baseDexterity: 10
+  baseVitality: 10
+  baseEndurance: 10
   baseHealth: 100
   worldDamagePerSecond: 5
   killHeight: -20
@@ -1439,7 +1456,7 @@ MonoBehaviour:
   regenDelay: 1
   recoveryThreshold: 0.25
   baseFistDamage: 5
-  fistReach: 0.8
+  attackReach: 0.8
   fistCooldown: 0.5
   attackWidth: 0.6
   attackHeight: 0.6
@@ -1483,8 +1500,12 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::Weapon
   weaponClass: 0
-  damage: 30
-  range: 2.5
+  baseDamage: 30
+  strengthScaling: 1
+  dexterityScaling: 0
+  intelligenceScaling: 0
+  enduranceScaling: 0
+  reachMultiplier: 3.125
   cooldown: 0.5
 --- !u!114 &809003137
 MonoBehaviour:
@@ -2794,8 +2815,12 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::Weapon
   weaponClass: 2
-  damage: 35
-  range: 1.8
+  baseDamage: 35
+  strengthScaling: 0
+  dexterityScaling: 1
+  intelligenceScaling: 0
+  enduranceScaling: 0
+  reachMultiplier: 2.25
   cooldown: 0.3
 --- !u!114 &1798522998
 MonoBehaviour:
@@ -3053,8 +3078,12 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::Weapon
   weaponClass: 1
-  damage: 25
-  range: 2.2
+  baseDamage: 25
+  strengthScaling: 1
+  dexterityScaling: 0
+  intelligenceScaling: 0
+  enduranceScaling: 1.5
+  reachMultiplier: 2.75
   cooldown: 1
 --- !u!114 &1938815670
 MonoBehaviour:

@@ -33,7 +33,7 @@ public class LookSettings : MonoBehaviour
             if (inventory != null && inventory.IsOpen) inventory.SetOpen(false);
             else SetOpen(!IsOpen);
         }
-        else if (!IsOpen && !(TryGetComponent(out PlayerInventory bag) && bag.IsOpen) && Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame)
+        else if (!DebugView.MouseMode && !IsOpen && !(TryGetComponent(out PlayerInventory bag) && bag.IsOpen) && Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame)
             SetOpen(false);
     }
 

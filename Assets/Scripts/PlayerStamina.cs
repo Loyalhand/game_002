@@ -23,11 +23,12 @@ public class PlayerStamina : MonoBehaviour
     }
 
     // True from running out until stamina reaches the recovery threshold.
-    public bool IsExhausted => exhausted;
+    public bool IsExhausted => exhausted && !DebugView.IsActive;
 
     // Call once per frame while trying to sprint. Returns false if there isn't any stamina to use.
     public bool TryUse()
     {
+        if (DebugView.IsActive) return true;
         if (exhausted) return false;
 
         stamina = Mathf.Max(0f, stamina - drainPerSecond * Time.deltaTime);
@@ -38,7 +39,7 @@ public class PlayerStamina : MonoBehaviour
 
     private void LateUpdate()
     {
-        if (Time.time - lastUseTime >= regenDelay)
+        if (!DebugView.IsActive && Time.time - lastUseTime >= regenDelay)
             stamina = Mathf.Min(maxStamina, stamina + regenPerSecond * Time.deltaTime);
         if (stamina >= maxStamina * recoveryThreshold) exhausted = false;
 

@@ -2,7 +2,7 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 
 [RequireComponent(typeof(LookSettings), typeof(CharacterController), typeof(PlayerStamina))]
-[RequireComponent(typeof(PlayerInventory))]
+[RequireComponent(typeof(PlayerInventory), typeof(PlayerClass))]
 public class PlayerMovement : MonoBehaviour
 {
     [SerializeField] private float speed = 5f;
@@ -11,7 +11,13 @@ public class PlayerMovement : MonoBehaviour
     [SerializeField, Range(0.1f, 1f)] private float exhaustedSpeedMultiplier = 0.5f;
     [SerializeField] private float jumpHeight = 1.3f;
     [SerializeField] private float gravity = 20f;
+    [Tooltip("Landing faster than this hurts.")]
+    [SerializeField] private float safeFallSpeed = 12f;
+    [SerializeField] private float damagePerExtraSpeed = 10f;
     private float verticalVelocity;
+    private bool flying;
+    private bool skipFallDamage;
+    private PlayerHealth health;
     private PlayerStamina stamina;
     private LookSettings settings;
 
@@ -26,6 +32,8 @@ public class PlayerMovement : MonoBehaviour
         settings = GetComponent<LookSettings>();
         controller = GetComponent<CharacterController>();
         stamina = GetComponent<PlayerStamina>();
+        if (!TryGetComponent<PlayerAttack>(out _)) gameObject.AddComponent<PlayerAttack>();
+        if (!TryGetComponent(out health)) health = gameObject.AddComponent<PlayerHealth>();
         yaw = transform.eulerAngles.y;
     }
 
@@ -33,6 +41,17 @@ public class PlayerMovement : MonoBehaviour
     {
         Look();
         Move();
+    }
+
+    public void StopFalling() => verticalVelocity = 0f;
+
+    // A CharacterController doesn't push physics objects by itself.
+    private void OnControllerColliderHit(ControllerColliderHit hit)
+    {
+        Rigidbody body = hit.rigidbody;
+        if (body == null || body.isKinematic || hit.moveDirection.y < -0.3f) return;
+        Vector3 push = new Vector3(hit.moveDirection.x, 0f, hit.moveDirection.z);
+        body.AddForce(push * 2f, ForceMode.Force);
     }
 
     private void Look()
@@ -55,7 +74,7 @@ public class PlayerMovement : MonoBehaviour
     private void Move()
     {
         Keyboard keyboard = Keyboard.current;
-        bool canInput = keyboard != null && !settings.IsOpen && !GetComponent<PlayerInventory>().IsOpen;
+        bool canInput = keyboard != null && !DebugView.MouseMode && !settings.IsOpen && !GetComponent<PlayerInventory>().IsOpen;
 
         Vector3 direction = Vector3.zero;
         if (canInput)
@@ -74,6 +93,17 @@ public class PlayerMovement : MonoBehaviour
 
         verticalVelocity -= gravity * Time.deltaTime;
 
+        // F6 toggles flight in dev view. Space rises, Left Ctrl descends.
+        if (!DebugView.IsActive) flying = false;
+        else if (keyboard != null && keyboard.f6Key.wasPressedThisFrame) { flying = !flying; verticalVelocity = 0f; }
+        if (flying)
+        {
+            skipFallDamage = true;
+            verticalVelocity = 0f;
+            if (canInput && keyboard.spaceKey.isPressed) verticalVelocity += sprintSpeed;
+            if (canInput && keyboard.leftCtrlKey.isPressed) verticalVelocity -= sprintSpeed;
+        }
+
         // Relative to where the body faces, so looking up or down doesn't lift you off the ground.
         // Stamina is only spent when actually moving.
         bool sprinting = canInput && keyboard.leftShiftKey.isPressed && direction != Vector3.zero && stamina.TryUse();
@@ -84,6 +114,13 @@ public class PlayerMovement : MonoBehaviour
 
         // CharacterController.Move stops at colliders and slides along them.
         CollisionFlags hit = controller.Move(velocity * Time.deltaTime);
+        if (!flying && (hit & CollisionFlags.Below) != 0 && skipFallDamage) skipFallDamage = false;
+        else if (!flying && (hit & CollisionFlags.Below) != 0 && -verticalVelocity > safeFallSpeed)
+        {
+            float impact = -verticalVelocity;
+            verticalVelocity = -2f;
+            health.TakeDamage((impact - safeFallSpeed) * damagePerExtraSpeed);
+        }
         if ((hit & CollisionFlags.Above) != 0 && verticalVelocity > 0f) verticalVelocity = 0f;
     }
 }

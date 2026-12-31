@@ -1,0 +1,329 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Reflection;
+using UnityEngine;
+using UnityEngine.InputSystem;
+
+// Developer overlay. F3 show/hide, F4 use the mouse, F5 inspect what you're looking at.
+public class DebugView : MonoBehaviour
+{
+    public static bool MouseMode { get; private set; }
+
+    public static bool IsActive { get; private set; }
+
+    private bool visible;
+    private GameObject target;
+    private PlayerClass playerClass;
+    private const int ClassSection = 1, SpawnSection = 2, FindSection = 4, InspectorSection = 8;
+    private int openSections, toggled;
+    private string spawnSearch = "";
+    private GameObject[] catalog;
+    private readonly List<GameObject> spawnMatches = new List<GameObject>();
+    private string search = "";
+    private float nextRefresh, fps;
+    private Vector2 scroll;
+    private readonly List<string> lines = new List<string>();
+    private readonly List<GameObject> matches = new List<GameObject>();
+
+    private readonly Dictionary<Collider, LineRenderer> outlines = new Dictionary<Collider, LineRenderer>();
+    private Material lineMaterial;
+    private string zoneLabel = "";
+
+    private void RefreshOutlines()
+    {
+        foreach (var zone in Resources.FindObjectsOfTypeAll<SafeZone>()) Outline(zone, Color.green);
+        foreach (var zone in Resources.FindObjectsOfTypeAll<DamageZone>()) Outline(zone, Color.red);
+    }
+
+    private void Outline(Component zone, Color color)
+    {
+        if (!zone.gameObject.scene.IsValid() || !zone.TryGetComponent(out Collider area)) return;
+        if (!outlines.TryGetValue(area, out LineRenderer line) || line == null)
+        {
+            if (lineMaterial == null) lineMaterial = new Material(Shader.Find("Sprites/Default"));
+            line = new GameObject("ZoneOutline").AddComponent<LineRenderer>();
+            line.transform.SetParent(transform);
+            line.sharedMaterial = lineMaterial;
+            line.widthMultiplier = 0.04f;
+            line.startColor = line.endColor = color;
+            outlines[area] = line;
+        }
+        line.enabled = area.enabled && area.gameObject.activeInHierarchy;
+
+        // One path that covers all twelve edges of the box.
+        Bounds b = area.bounds;
+        int[] corners = { 0, 1, 3, 2, 0, 4, 5, 1, 5, 7, 3, 7, 6, 2, 6, 4 };
+        line.positionCount = corners.Length;
+        for (int i = 0; i < corners.Length; i++)
+        {
+            int c = corners[i];
+            line.SetPosition(i, new Vector3((c & 1) == 0 ? b.min.x : b.max.x, (c & 2) == 0 ? b.min.y : b.max.y, (c & 4) == 0 ? b.min.z : b.max.z));
+        }
+    }
+
+    // Names the nearest zone under the crosshair, including one you are standing in.
+    private void UpdateZoneLabel()
+    {
+        zoneLabel = "";
+        Camera view = Camera.main;
+        var player = FindAnyObjectByType<PlayerMovement>();
+        if (player != null) view = player.GetComponentInChildren<Camera>();
+        if (view == null) return;
+        var ray = new Ray(view.transform.position, view.transform.forward);
+        float best = float.MaxValue;
+        foreach (var pair in outlines)
+        {
+            if (pair.Key == null || pair.Value == null || !pair.Value.enabled) continue;
+            Bounds b = pair.Key.bounds;
+            float distance = 0f;
+            bool inside = b.Contains(ray.origin);
+            if (!inside && !b.IntersectRay(ray, out distance)) continue;
+            if (distance >= best) continue;
+            best = distance;
+            string info = pair.Key.TryGetComponent(out SafeZone safe) ? safe.DebugInfo : pair.Key.GetComponent<DamageZone>().DebugInfo;
+            zoneLabel = pair.Key.name + "\n" + info + (inside ? "\n(you are inside)" : "\n" + distance.ToString("0.0") + " m away");
+        }
+    }
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+    private static void Create()
+    {
+        MouseMode = IsActive = false;
+        if (Debug.isDebugBuild) DontDestroyOnLoad(new GameObject("DebugView", typeof(DebugView)));
+    }
+
+    private void Update()
+    {
+        Keyboard keys = Keyboard.current;
+        if (keys == null) return;
+        if (keys.f3Key.wasPressedThisFrame)
+        {
+            visible = IsActive = !visible;
+            openSections = toggled = 0; // Every section starts closed.
+            if (!visible && MouseMode) SetMouse(false);
+            nextRefresh = 0f;
+            foreach (var line in outlines.Values)
+                if (line != null) line.enabled = visible;
+        }
+        if (!visible) return;
+        openSections ^= toggled;
+        toggled = 0;
+        UpdateZoneLabel();
+        if (keys.f4Key.wasPressedThisFrame) SetMouse(!MouseMode);
+        if (keys.f5Key.wasPressedThisFrame) PickLookedAt();
+
+        fps = Mathf.Lerp(fps, 1f / Mathf.Max(Time.unscaledDeltaTime, 0.0001f), 0.1f);
+        if (Time.unscaledTime < nextRefresh) return;
+        nextRefresh = Time.unscaledTime + 0.2f;
+        RefreshOutlines();
+        Refresh();
+    }
+
+    private void SetMouse(bool on)
+    {
+        MouseMode = on;
+        Cursor.lockState = on ? CursorLockMode.None : CursorLockMode.Locked;
+        Cursor.visible = on;
+    }
+
+    private void PickLookedAt()
+    {
+        var player = FindAnyObjectByType<PlayerMovement>();
+        if (player == null) return;
+        Transform eye = player.GetComponentInChildren<Camera>().transform;
+        float best = float.MaxValue;
+        foreach (var hit in Physics.RaycastAll(eye.position, eye.forward, 100f, ~0, QueryTriggerInteraction.Ignore))
+        {
+            if (hit.transform.IsChildOf(player.transform) || hit.distance >= best) continue;
+            best = hit.distance;
+            target = hit.collider.gameObject;
+        }
+        nextRefresh = 0f;
+    }
+
+    private static string Kind(GameObject prefab) =>
+        prefab.GetComponent<Enemy>() != null ? "Enemy" : prefab.GetComponent<Weapon>() != null ? "Weapon" : "Item";
+
+    private void Spawn(GameObject prefab)
+    {
+        GameObject spawned = Instantiate(prefab);
+        spawned.name = prefab.name;
+        Place(spawned);
+    }
+
+    // Everything spawnable lives in Assets/Resources/Spawnables. Typing narrows the list.
+    private void FindSpawnables()
+    {
+        if (catalog == null) catalog = Resources.LoadAll<GameObject>("Spawnables");
+        spawnMatches.Clear();
+        foreach (var prefab in catalog)
+        {
+            if (prefab.GetComponent<Item>() == null && prefab.GetComponent<Enemy>() == null) continue;
+            string text = prefab.name + " " + Kind(prefab);
+            if (spawnMatches.Count < 8 && text.IndexOf(spawnSearch, StringComparison.OrdinalIgnoreCase) >= 0)
+                spawnMatches.Add(prefab);
+        }
+    }
+
+    private void SpawnCopy()
+    {
+        // The player can't be copied.
+        if (target == null || target.GetComponentInParent<PlayerMovement>() != null || target.GetComponentInChildren<PlayerMovement>() != null) return;
+        GameObject copy = Instantiate(target);
+        copy.name = target.name;
+        copy.SetActive(true);
+        Place(copy);
+    }
+
+    // Sets the object on the ground a few units in front of the player.
+    private void Place(GameObject spawned)
+    {
+        var player = FindAnyObjectByType<PlayerMovement>();
+        if (player == null) return;
+        Vector3 spot = player.transform.position + player.transform.forward * 3f;
+        spawned.SetActive(false);
+        float ground = player.transform.position.y - 0.85f;
+        if (Physics.Raycast(spot + Vector3.up * 2f, Vector3.down, out RaycastHit hit, 50f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+            ground = hit.point.y;
+        spawned.SetActive(true);
+        spawned.transform.position = spot;
+        Physics.SyncTransforms();
+        float lift = 0f;
+        if (spawned.TryGetComponent(out Collider shape)) lift = spot.y - shape.bounds.min.y;
+        spawned.transform.position = new Vector3(spot.x, ground + lift, spot.z);
+        nextRefresh = 0f;
+    }
+
+    private void Refresh()
+    {
+        FindSpawnables();
+        if (playerClass == null) playerClass = FindAnyObjectByType<PlayerClass>();
+        if (target == null)
+        {
+            var player = FindAnyObjectByType<PlayerMovement>();
+            if (player != null) target = player.gameObject;
+        }
+
+        matches.Clear();
+        if (search.Length > 0)
+            foreach (var t in Resources.FindObjectsOfTypeAll<Transform>())
+                if (matches.Count < 10 && t.gameObject.scene.IsValid() && t.name.IndexOf(search, StringComparison.OrdinalIgnoreCase) >= 0)
+                    matches.Add(t.gameObject);
+
+        lines.Clear();
+        if (target == null) return;
+        lines.Add("<b>" + target.name + "</b>  active: " + target.activeInHierarchy + "  layer: " + LayerMask.LayerToName(target.layer));
+        foreach (var component in target.GetComponents<Component>())
+        {
+            if (component == null) continue;
+            Type type = component.GetType();
+            lines.Add("\n<b>[" + type.Name + "]</b>");
+            if (component is MonoBehaviour && type.Assembly == typeof(DebugView).Assembly) AddFields(component, type);
+            else AddProperties(component, type);
+        }
+    }
+
+    // Your scripts: every field, including private and static ones, plus their properties.
+    private void AddFields(object owner, Type type)
+    {
+        const BindingFlags all = BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
+        for (; type != null && type != typeof(MonoBehaviour); type = type.BaseType)
+        {
+            foreach (var field in type.GetFields(all))
+                if (!field.Name.StartsWith("<")) Add(field.Name, () => field.GetValue(owner));
+            foreach (var property in type.GetProperties(all))
+                if (property.CanRead && property.GetIndexParameters().Length == 0) Add(property.Name, () => property.GetValue(owner));
+        }
+    }
+
+    // Built-in components: public properties, skipping ones that create copies when read.
+    private void AddProperties(object owner, Type type)
+    {
+        foreach (var property in type.GetProperties(BindingFlags.Instance | BindingFlags.Public))
+        {
+            string name = property.Name;
+            if (!property.CanRead || property.GetIndexParameters().Length > 0 || property.IsDefined(typeof(ObsoleteAttribute), true)) continue;
+            if (name == "material" || name == "materials" || name == "mesh") continue;
+            Add(name, () => property.GetValue(owner));
+        }
+    }
+
+    private void Add(string name, Func<object> read)
+    {
+        try { lines.Add(name + ": " + Format(read())); }
+        catch { lines.Add(name + ": (unavailable)"); }
+    }
+
+    private static string Format(object value)
+    {
+        if (value == null) return "null";
+        if (value is UnityEngine.Object unityObject) return unityObject ? unityObject.name : "null";
+        if (value is string text) return text;
+        if (value is IEnumerable list)
+        {
+            var parts = new List<string>();
+            int count = 0;
+            foreach (var item in list)
+                if (count++ < 5) parts.Add(item is IEnumerable && !(item is UnityEngine.Object) ? "[...]" : Format(item));
+            return "(" + count + ") " + string.Join(", ", parts);
+        }
+        return value.ToString();
+    }
+
+    // A dropdown title. Clicks take effect next frame so the layout stays consistent.
+    private bool Header(int section, string title)
+    {
+        bool open = (openSections & section) != 0;
+        if (GUILayout.Button((open ? "▼ " : "► ") + title) && MouseMode) toggled ^= section;
+        return open;
+    }
+
+    private void OnGUI()
+    {
+        if (!visible) return;
+        GUI.skin.label.richText = true;
+        if (zoneLabel.Length > 0)
+        {
+            var style = new GUIStyle(GUI.skin.box) { fontSize = 18, alignment = TextAnchor.MiddleCenter };
+            GUI.Box(new Rect(Screen.width / 2f - 170, Screen.height / 2f + 60, 340, 80), zoneLabel, style);
+        }
+        GUILayout.BeginArea(new Rect(10, 10, 440, Screen.height - 20));
+        GUILayout.BeginVertical(GUI.skin.box);
+        GUILayout.Label("FPS " + fps.ToString("0") + "   F3 hide | F4 mouse " + (MouseMode ? "on" : "off") + " | F5 inspect aim | F6 fly");
+
+        if (Header(ClassSection, "Class" + (playerClass != null ? ": " + playerClass.Type : "")) && playerClass != null)
+        {
+            GUILayout.BeginHorizontal();
+            foreach (ClassType option in Enum.GetValues(typeof(ClassType)))
+                if (GUILayout.Button(option.ToString()) && MouseMode) { playerClass.Change(option); nextRefresh = 0f; }
+            GUILayout.EndHorizontal();
+        }
+
+        if (Header(SpawnSection, "Spawn"))
+        {
+            string wanted = GUILayout.TextField(spawnSearch);
+            if (wanted != spawnSearch) { spawnSearch = wanted; nextRefresh = 0f; }
+            foreach (var prefab in spawnMatches)
+                if (GUILayout.Button(prefab.name + "  (" + Kind(prefab) + ")") && MouseMode) Spawn(prefab);
+            if (GUILayout.Button("Copy selected") && MouseMode) SpawnCopy();
+        }
+
+        if (Header(FindSection, "Find object"))
+        {
+            string typed = GUILayout.TextField(search);
+            if (typed != search) { search = typed; nextRefresh = 0f; }
+            foreach (var match in matches)
+                if (match != null && GUILayout.Button(match.name)) { target = match; search = ""; nextRefresh = 0f; }
+        }
+
+        if (Header(InspectorSection, "Inspector" + (target != null ? ": " + target.name : "")))
+        {
+            scroll = GUILayout.BeginScrollView(scroll);
+            foreach (var line in lines) GUILayout.Label(line);
+            GUILayout.EndScrollView();
+        }
+        GUILayout.EndVertical();
+        GUILayout.EndArea();
+    }
+}

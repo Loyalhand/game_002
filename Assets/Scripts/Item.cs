@@ -11,14 +11,13 @@ public class Item : MonoBehaviour
 
     private void Awake()
     {
+        // Every item falls, rolls and can be pushed. Heavier items are harder to shove.
+        if (!TryGetComponent(out Rigidbody body)) body = gameObject.AddComponent<Rigidbody>();
+        body.mass = Mathf.Max(0.1f, weight);
+        body.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
+
         if (!string.IsNullOrWhiteSpace(description) || string.IsNullOrEmpty(itemName)) return;
         string article = "AEIOUaeiou".IndexOf(itemName[0]) >= 0 ? "an" : "a";
         description = "is " + article + " " + itemName;
-    }
-
-    private void Awake()
-    {
-        if (string.IsNullOrEmpty(description) && !string.IsNullOrEmpty(itemName))
-            description = "is " + ("AEIOU".IndexOf(char.ToUpper(itemName[0])) >= 0 ? "an " : "a ") + itemName;
     }
 }

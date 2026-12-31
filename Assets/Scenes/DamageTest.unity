@@ -1189,6 +1189,7 @@ GameObject:
   serializedVersion: 6
   m_Component:
   - component: {fileID: 800046054}
+  - component: {fileID: 800046062}
   - component: {fileID: 800046053}
   - component: {fileID: 800046051}
   - component: {fileID: 800046055}
@@ -1197,6 +1198,7 @@ GameObject:
   - component: {fileID: 800046058}
   - component: {fileID: 800046059}
   - component: {fileID: 800046060}
+  - component: {fileID: 800046061}
   m_Layer: 0
   m_Name: Player
   m_TagString: Untagged
@@ -1289,13 +1291,6 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: f1bb3a8e6ce07f3448ce7084c254aada, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::PlayerMovement
-  speed: 5
-  sprintSpeed: 8
-  exhaustedSpeedMultiplier: 0.5
-  jumpHeight: 1.3
-  gravity: 20
-  safeFallSpeed: 12
-  damagePerExtraSpeed: 10
 --- !u!114 &800046056
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -1347,11 +1342,6 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: d547d5d637fca504c8f20be245146a9b, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::PlayerStamina
-  maxStamina: 100
-  drainPerSecond: 25
-  regenPerSecond: 15
-  regenDelay: 1
-  recoveryThreshold: 0.25
 --- !u!114 &800046059
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -1364,9 +1354,6 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: c1608e32a90121a4787ed6372751cda7, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::PlayerInventory
-  slotCount: 20
-  reach: 3
-  aimAssist: 25
 --- !u!114 &800046060
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -1380,6 +1367,88 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::PlayerClass
   type: 0
+--- !u!114 &800046061
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 800046050}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 2cf8bd4ddd3aca743967d24c435eb8b0, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::PlayerAttack
+--- !u!114 &800046062
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 800046050}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 8d3254bae28d14a469110f56aed853ce, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::PlayerStats
+  warrior:
+    healthMultiplier: 1
+    strengthMultiplier: 2
+    speedMultiplier: 1
+    jumpMultiplier: 1
+    staminaMultiplier: 1
+    weightMultiplier: 1.2
+    weightThreshold: 0.7
+  tank:
+    healthMultiplier: 1.5
+    strengthMultiplier: 3
+    speedMultiplier: 1
+    jumpMultiplier: 0.8
+    staminaMultiplier: 1
+    weightMultiplier: 1.5
+    weightThreshold: 0.8
+  rogue:
+    healthMultiplier: 0.75
+    strengthMultiplier: 1.5
+    speedMultiplier: 1
+    jumpMultiplier: 1.3
+    staminaMultiplier: 1
+    weightMultiplier: 0.8
+    weightThreshold: 0.6
+  mage:
+    healthMultiplier: 0.6
+    strengthMultiplier: 1
+    speedMultiplier: 1
+    jumpMultiplier: 1.1
+    staminaMultiplier: 1
+    weightMultiplier: 0.6
+    weightThreshold: 0.5
+  baseHealth: 100
+  worldDamagePerSecond: 5
+  killHeight: -20
+  safeFallSpeed: 12
+  damagePerExtraSpeed: 10
+  baseSpeed: 5
+  baseSprintSpeed: 8
+  exhaustedSpeedMultiplier: 0.5
+  baseJumpHeight: 1.3
+  gravity: 20
+  baseStamina: 100
+  drainPerSecond: 25
+  regenPerSecond: 15
+  regenDelay: 1
+  recoveryThreshold: 0.25
+  baseFistDamage: 5
+  fistReach: 0.8
+  fistCooldown: 0.5
+  attackWidth: 0.6
+  attackHeight: 0.6
+  interactReach: 2.5
+  aimAssist: 25
+  baseWeightLimit: 10
+  weightPenalty: 0.6
+  overloadedSpeed: 0
+  slotCount: 20
 --- !u!1 &809003135
 GameObject:
   m_ObjectHideFlags: 0

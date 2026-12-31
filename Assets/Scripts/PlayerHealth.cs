@@ -2,34 +2,29 @@ using UnityEngine;
 using UnityEngine.UI;
 
 // Health with a bar above the stamina bar. At zero the player respawns where they started.
+[RequireComponent(typeof(PlayerStats))]
 public class PlayerHealth : MonoBehaviour
 {
-    [SerializeField] private float maxHealth = 100f;
-    [Tooltip("Falling below this height kills the player.")]
-    [SerializeField] private float killHeight = -20f;
-
-    [Tooltip("Damage per second anywhere outside a safe zone.")]
-    [SerializeField] private float worldDamagePerSecond = 5f;
-
+    private PlayerStats stats;
     private float health;
     private Vector3 spawnPoint;
     private Image fill;
 
     private void Awake()
     {
-        if (TryGetComponent(out PlayerClass chosen)) maxHealth = chosen.StartingHealth;
-        health = maxHealth;
+        stats = GetComponent<PlayerStats>();
+        health = stats.MaxHealth;
         spawnPoint = transform.position;
         BuildBar();
     }
 
-    public void SetMaxHealth(float amount)
+    public void Refill()
     {
-        maxHealth = health = amount;
+        health = stats.MaxHealth;
         UpdateBar();
     }
 
-    public float Missing => maxHealth - health;
+    public float Missing => Mathf.Max(0f, stats.MaxHealth - health);
 
     public void TakeDamage(float amount)
     {
@@ -42,18 +37,18 @@ public class PlayerHealth : MonoBehaviour
     public void Heal(float amount)
     {
         if (DebugView.IsActive || amount <= 0f) return;
-        health = Mathf.Min(maxHealth, health + amount);
+        health = Mathf.Min(stats.MaxHealth, health + amount);
         UpdateBar();
     }
 
     private void Update()
     {
-        if (transform.position.y < killHeight) Respawn();
+        if (transform.position.y < stats.killHeight) Respawn();
 
         if (DebugView.IsActive) return;
         if (SafeZone.IsSafe(transform.position)) SafeZone.HealAt(transform.position, this);
         else if (!(TryGetComponent(out LookSettings menu) && menu.IsOpen))
-            TakeDamage(worldDamagePerSecond * Time.deltaTime);
+            TakeDamage(stats.worldDamagePerSecond * Time.deltaTime);
     }
 
     private void Respawn()
@@ -64,13 +59,13 @@ public class PlayerHealth : MonoBehaviour
         transform.position = spawnPoint;
         controller.enabled = true;
         if (TryGetComponent(out PlayerMovement movement)) movement.StopFalling();
-        if (!DebugView.IsActive) health = maxHealth;
+        if (!DebugView.IsActive) health = stats.MaxHealth;
         UpdateBar();
     }
 
     private void UpdateBar()
     {
-        fill.rectTransform.anchorMax = new Vector2(Mathf.Clamp01(health / maxHealth), 1f);
+        fill.rectTransform.anchorMax = new Vector2(Mathf.Clamp01(health / stats.MaxHealth), 1f);
     }
 
     private void BuildBar()

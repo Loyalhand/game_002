@@ -2,15 +2,10 @@ using UnityEngine;
 using UnityEngine.UI;
 
 // Stamina used by sprinting, with a bar at the bottom of the screen.
+[RequireComponent(typeof(PlayerStats))]
 public class PlayerStamina : MonoBehaviour
 {
-    [SerializeField] private float maxStamina = 100f;
-    [SerializeField] private float drainPerSecond = 25f;
-    [SerializeField] private float regenPerSecond = 15f;
-    [SerializeField] private float regenDelay = 1f;
-    [Tooltip("After running out, the fraction needed before sprinting again.")]
-    [SerializeField, Range(0f, 1f)] private float recoveryThreshold = 0.25f;
-
+    private PlayerStats stats;
     private float stamina;
     private float lastUseTime = float.NegativeInfinity;
     private bool exhausted;
@@ -18,7 +13,8 @@ public class PlayerStamina : MonoBehaviour
 
     private void Awake()
     {
-        stamina = maxStamina;
+        stats = GetComponent<PlayerStats>();
+        stamina = stats.MaxStamina;
         BuildBar();
     }
 
@@ -31,7 +27,7 @@ public class PlayerStamina : MonoBehaviour
         if (DebugView.IsActive) return true;
         if (exhausted) return false;
 
-        stamina = Mathf.Max(0f, stamina - drainPerSecond * Time.deltaTime);
+        stamina = Mathf.Max(0f, stamina - stats.drainPerSecond * Time.deltaTime);
         lastUseTime = Time.time;
         if (stamina <= 0f) exhausted = true;
         return true;
@@ -39,11 +35,13 @@ public class PlayerStamina : MonoBehaviour
 
     private void LateUpdate()
     {
-        if (!DebugView.IsActive && Time.time - lastUseTime >= regenDelay)
-            stamina = Mathf.Min(maxStamina, stamina + regenPerSecond * Time.deltaTime);
-        if (stamina >= maxStamina * recoveryThreshold) exhausted = false;
+        if (!DebugView.IsActive && Time.time - lastUseTime >= stats.regenDelay)
+            stamina = Mathf.Min(stats.MaxStamina, stamina + stats.regenPerSecond * Time.deltaTime);
+        // Changing to a class with less stamina lowers the maximum.
+        stamina = Mathf.Min(stamina, stats.MaxStamina);
+        if (stamina >= stats.MaxStamina * stats.recoveryThreshold) exhausted = false;
 
-        fill.rectTransform.anchorMax = new Vector2(stamina / maxStamina, 1f);
+        fill.rectTransform.anchorMax = new Vector2(stamina / stats.MaxStamina, 1f);
         fill.color = exhausted ? new Color(0.85f, 0.25f, 0.2f) : new Color(0.95f, 0.75f, 0.2f);
     }
 

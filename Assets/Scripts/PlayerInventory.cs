@@ -5,12 +5,10 @@ using UnityEngine.InputSystem;
 using UnityEngine.UI;
 
 // E picks up the item you're looking at, Tab opens the inventory, clicking a slot drops one.
+[RequireComponent(typeof(PlayerStats))]
 public class PlayerInventory : MonoBehaviour
 {
-    [SerializeField] private int slotCount = 20;
-    [SerializeField] private float reach = 3f;
-    [Tooltip("How far off the crosshair an item can be, in degrees.")]
-    [SerializeField] private float aimAssist = 25f;
+    private PlayerStats stats;
 
     public bool IsOpen => window != null && window.activeSelf;
 
@@ -19,16 +17,17 @@ public class PlayerInventory : MonoBehaviour
     private Image[] icons;
     private Text[] labels;
     private GameObject window;
-    private Text prompt;
+    private Text prompt, weightLabel;
     private Camera view;
     private LookSettings settings;
 
     private void Start()
     {
+        stats = GetComponent<PlayerStats>();
         view = GetComponentInChildren<Camera>();
         settings = GetComponent<LookSettings>();
-        slots = new List<GameObject>[slotCount];
-        for (int i = 0; i < slotCount; i++) slots[i] = new List<GameObject>();
+        slots = new List<GameObject>[stats.slotCount];
+        for (int i = 0; i < slots.Length; i++) slots[i] = new List<GameObject>();
         BuildUi();
         window.SetActive(false);
     }
@@ -41,12 +40,17 @@ public class PlayerInventory : MonoBehaviour
         if (keyboard.tabKey.wasPressedThisFrame) SetOpen(!IsOpen);
         if (IsOpen) return;
 
+        float carried = CarriedWeight;
+        if (stats.IsOverloaded(carried)) prompt.text = "Overloaded: press Tab and drop something";
         Item item = FindAimedItem();
         if (item == null) return;
 
         int slot = FindSlot(item);
-        prompt.text = slot < 0 ? "Inventory full" : "[E] Pick up " + item.itemName;
-        if (slot >= 0 && keyboard.eKey.wasPressedThisFrame)
+        bool tooHeavy = !stats.CanCarry(carried + item.weight);
+        if (!stats.IsOverloaded(carried))
+            prompt.text = slot < 0 ? "Inventory full" : tooHeavy ? item.itemName + " is too heavy to carry"
+                : "[E] Pick up " + item.itemName + (stats.IsOverloaded(carried + item.weight) ? " (will overload you)" : "");
+        if (slot >= 0 && !tooHeavy && keyboard.eKey.wasPressedThisFrame)
         {
             slots[slot].Add(item.gameObject);
             item.gameObject.SetActive(false);
@@ -54,31 +58,79 @@ public class PlayerInventory : MonoBehaviour
         }
     }
 
-    // The reachable item closest to the crosshair, so aim doesn't need to be exact.
+    // Total weight of everything in the inventory, including the equipped weapon.
+    public float CarriedWeight
+    {
+        get
+        {
+            float total = 0f;
+            foreach (var slot in slots)
+                foreach (var held in slot) total += held.GetComponent<Item>().weight;
+            return total;
+        }
+    }
+
+    // The item under the crosshair, or else the reachable one with a visible part closest to it.
     private Item FindAimedItem()
     {
         Transform eye = view.transform;
+        if (Physics.Raycast(eye.position, eye.forward, out RaycastHit direct, stats.interactReach, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+        {
+            Item aimed = direct.collider.GetComponentInParent<Item>();
+            if (aimed != null) return aimed;
+        }
+
         Item best = null;
-        float bestAngle = aimAssist;
-        foreach (var other in Physics.OverlapSphere(eye.position, reach, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+        float bestAngle = stats.aimAssist;
+        foreach (var other in Physics.OverlapSphere(eye.position, stats.interactReach, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
         {
             Item item = other.GetComponentInParent<Item>();
             if (item == null) continue;
-            float angle = Vector3.Angle(eye.forward, other.bounds.center - eye.position);
-            if (angle >= bestAngle) continue;
-            // No picking things up through walls.
-            if (Physics.Linecast(eye.position, other.bounds.center, out RaycastHit block, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)
-                && block.collider.GetComponentInParent<Item>() == null) continue;
-            best = item;
-            bestAngle = angle;
+            FindParts(other, eye);
+            foreach (Vector3 part in parts)
+            {
+                Vector3 line = part - eye.position;
+                float angle = Vector3.Angle(eye.forward, line);
+                if (line.magnitude > stats.interactReach || angle >= bestAngle || IsBlocked(eye.position, line)) continue;
+                best = item;
+                bestAngle = angle;
+            }
         }
         return best;
+    }
+
+    private readonly List<Vector3> parts = new List<Vector3>();
+
+    // Points on the item to aim at: its centre, its ends, and the spots nearest the crosshair.
+    private void FindParts(Collider shape, Transform eye)
+    {
+        parts.Clear();
+        Bounds bounds = shape.bounds;
+        parts.Add(bounds.center);
+        for (int i = 0; i < 8; i++)
+        {
+            var corner = new Vector3((i & 1) == 0 ? -1 : 1, (i & 2) == 0 ? -1 : 1, (i & 4) == 0 ? -1 : 1);
+            parts.Add(shape.ClosestPoint(bounds.center + Vector3.Scale(bounds.extents, corner)));
+        }
+        const int Steps = 12;
+        for (int i = 1; i <= Steps; i++) parts.Add(shape.ClosestPoint(eye.position + eye.forward * (stats.interactReach * i / Steps)));
+    }
+
+    // No picking things up through walls. Other items never block.
+    private bool IsBlocked(Vector3 from, Vector3 line)
+    {
+        // Stops just short, so the floor an item rests on doesn't count.
+        float distance = line.magnitude - 0.02f;
+        if (distance <= 0f) return false;
+        foreach (var hit in Physics.RaycastAll(from, line.normalized, distance, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+            if (hit.collider.GetComponentInParent<Item>() == null && !hit.transform.IsChildOf(transform)) return true;
+        return false;
     }
 
     public void SetOpen(bool open)
     {
         window.SetActive(open);
-        if (open) for (int i = 0; i < slotCount; i++) Refresh(i);
+        if (open) for (int i = 0; i < slots.Length; i++) Refresh(i);
         Cursor.lockState = open ? CursorLockMode.None : CursorLockMode.Locked;
         Cursor.visible = open;
     }
@@ -126,7 +178,7 @@ public class PlayerInventory : MonoBehaviour
         if (slots[slot].Count == 0 || !slots[slot][0].TryGetComponent(out Weapon weapon)) return;
         if (!TryGetComponent(out PlayerAttack attack)) return;
         attack.Equip(weapon);
-        for (int i = 0; i < slotCount; i++) Refresh(i);
+        for (int i = 0; i < slots.Length; i++) Refresh(i);
     }
 
     private void Refresh(int i)
@@ -140,6 +192,11 @@ public class PlayerInventory : MonoBehaviour
         bool equipped = item != null && TryGetComponent(out PlayerAttack attack) && attack.Equipped != null && attack.Equipped.gameObject == item.gameObject;
         labels[i].color = equipped ? Color.yellow : Color.white;
         if (equipped) labels[i].text = item.itemName;
+
+        // Yellow while slowed down, red when overloaded.
+        float carried = CarriedWeight;
+        weightLabel.text = "Weight " + carried.ToString("0.#") + " / " + stats.WeightLimit.ToString("0.#");
+        weightLabel.color = stats.IsOverloaded(carried) ? Color.red : stats.IsSlowed(carried) ? Color.yellow : Color.white;
     }
 
     private void BuildUi()
@@ -153,11 +210,12 @@ public class PlayerInventory : MonoBehaviour
         window.AddComponent<GraphicRaycaster>();
         Image panel = MakeImage(window.transform, new Color(0.1f, 0.1f, 0.1f, 0.9f), Vector2.zero, new Vector2(760, 700));
         MakeText(panel.transform, 36, new Vector2(0, 310), new Vector2(700, 50)).text = "Inventory";
+        weightLabel = MakeText(panel.transform, 22, new Vector2(0, 280), new Vector2(700, 30));
         MakeText(panel.transform, 22, new Vector2(0, -315), new Vector2(700, 40)).text = "Left-click drops one. Right-click equips a weapon. Tab to close.";
 
-        icons = new Image[slotCount];
-        labels = new Text[slotCount];
-        for (int i = 0; i < slotCount; i++)
+        icons = new Image[slots.Length];
+        labels = new Text[slots.Length];
+        for (int i = 0; i < slots.Length; i++)
         {
             int index = i;
             var position = new Vector2((i % 5 - 2) * 140, 200 - (i / 5) * 140);

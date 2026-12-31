@@ -2,18 +2,11 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 
 [RequireComponent(typeof(LookSettings), typeof(CharacterController), typeof(PlayerStamina))]
-[RequireComponent(typeof(PlayerInventory), typeof(PlayerClass))]
+[RequireComponent(typeof(PlayerInventory), typeof(PlayerClass), typeof(PlayerStats))]
 public class PlayerMovement : MonoBehaviour
 {
-    [SerializeField] private float speed = 5f;
-    [SerializeField] private float sprintSpeed = 8f;
-    [Tooltip("Speed multiplier while exhausted.")]
-    [SerializeField, Range(0.1f, 1f)] private float exhaustedSpeedMultiplier = 0.5f;
-    [SerializeField] private float jumpHeight = 1.3f;
-    [SerializeField] private float gravity = 20f;
-    [Tooltip("Landing faster than this hurts.")]
-    [SerializeField] private float safeFallSpeed = 12f;
-    [SerializeField] private float damagePerExtraSpeed = 10f;
+    private PlayerStats stats;
+    private PlayerInventory inventory;
     private float verticalVelocity;
     private bool flying;
     private bool skipFallDamage;
@@ -28,6 +21,8 @@ public class PlayerMovement : MonoBehaviour
 
     private void Start()
     {
+        stats = GetComponent<PlayerStats>();
+        inventory = GetComponent<PlayerInventory>();
         eye = GetComponentInChildren<Camera>().transform;
         settings = GetComponent<LookSettings>();
         controller = GetComponent<CharacterController>();
@@ -74,7 +69,7 @@ public class PlayerMovement : MonoBehaviour
     private void Move()
     {
         Keyboard keyboard = Keyboard.current;
-        bool canInput = keyboard != null && !DebugView.MouseMode && !settings.IsOpen && !GetComponent<PlayerInventory>().IsOpen;
+        bool canInput = keyboard != null && !DebugView.MouseMode && !settings.IsOpen && !inventory.IsOpen;
 
         Vector3 direction = Vector3.zero;
         if (canInput)
@@ -88,10 +83,13 @@ public class PlayerMovement : MonoBehaviour
         // A small downward speed on the ground keeps isGrounded reliable.
         if (controller.isGrounded && verticalVelocity < 0f) verticalVelocity = -2f;
 
-        if (canInput && controller.isGrounded && keyboard.spaceKey.wasPressedThisFrame)
-            verticalVelocity = Mathf.Sqrt(2f * gravity * jumpHeight);
+        // Carrying too much slows the player, then stops them. Flying in dev view ignores it.
+        float weightSpeed = flying ? 1f : stats.WeightSpeed(inventory.CarriedWeight);
 
-        verticalVelocity -= gravity * Time.deltaTime;
+        if (canInput && weightSpeed > 0f && controller.isGrounded && keyboard.spaceKey.wasPressedThisFrame)
+            verticalVelocity = Mathf.Sqrt(2f * stats.gravity * stats.JumpHeight);
+
+        verticalVelocity -= stats.gravity * Time.deltaTime;
 
         // F6 toggles flight in dev view. Space rises, Left Ctrl descends.
         if (!DebugView.IsActive) flying = false;
@@ -100,26 +98,27 @@ public class PlayerMovement : MonoBehaviour
         {
             skipFallDamage = true;
             verticalVelocity = 0f;
-            if (canInput && keyboard.spaceKey.isPressed) verticalVelocity += sprintSpeed;
-            if (canInput && keyboard.leftCtrlKey.isPressed) verticalVelocity -= sprintSpeed;
+            if (canInput && keyboard.spaceKey.isPressed) verticalVelocity += stats.SprintSpeed;
+            if (canInput && keyboard.leftCtrlKey.isPressed) verticalVelocity -= stats.SprintSpeed;
         }
 
         // Relative to where the body faces, so looking up or down doesn't lift you off the ground.
         // Stamina is only spent when actually moving.
-        bool sprinting = canInput && keyboard.leftShiftKey.isPressed && direction != Vector3.zero && stamina.TryUse();
-        float currentSpeed = sprinting ? sprintSpeed : speed;
-        if (stamina.IsExhausted) currentSpeed = speed * exhaustedSpeedMultiplier;
+        bool sprinting = canInput && keyboard.leftShiftKey.isPressed && direction != Vector3.zero && weightSpeed > 0f && stamina.TryUse();
+        float currentSpeed = sprinting ? stats.SprintSpeed : stats.Speed;
+        if (stamina.IsExhausted) currentSpeed = stats.Speed * stats.exhaustedSpeedMultiplier;
+        currentSpeed *= weightSpeed;
         Vector3 velocity = transform.rotation * direction.normalized * currentSpeed;
         velocity.y = verticalVelocity;
 
         // CharacterController.Move stops at colliders and slides along them.
         CollisionFlags hit = controller.Move(velocity * Time.deltaTime);
         if (!flying && (hit & CollisionFlags.Below) != 0 && skipFallDamage) skipFallDamage = false;
-        else if (!flying && (hit & CollisionFlags.Below) != 0 && -verticalVelocity > safeFallSpeed)
+        else if (!flying && (hit & CollisionFlags.Below) != 0 && -verticalVelocity > stats.safeFallSpeed)
         {
             float impact = -verticalVelocity;
             verticalVelocity = -2f;
-            health.TakeDamage((impact - safeFallSpeed) * damagePerExtraSpeed);
+            health.TakeDamage((impact - stats.safeFallSpeed) * stats.damagePerExtraSpeed);
         }
         if ((hit & CollisionFlags.Above) != 0 && verticalVelocity > 0f) verticalVelocity = 0f;
     }

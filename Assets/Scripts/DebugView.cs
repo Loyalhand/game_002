@@ -26,37 +26,76 @@ public class DebugView : MonoBehaviour
     private readonly List<string> lines = new List<string>();
     private readonly List<GameObject> matches = new List<GameObject>();
 
-    private readonly Dictionary<Collider, LineRenderer> outlines = new Dictionary<Collider, LineRenderer>();
     private Material lineMaterial;
     private string zoneLabel = "";
 
-    private readonly Dictionary<Collider, LineRenderer> hitboxes = new Dictionary<Collider, LineRenderer>();
+    private readonly Dictionary<Collider, LineRenderer> outlines = new Dictionary<Collider, LineRenderer>();
+    private LineRenderer attackLine;
+    private PlayerAttack attack;
     private readonly List<Vector3> path = new List<Vector3>();
 
-    // Adds an outline for every enemy collider an attack can hit, and removes those of dead enemies.
-    private void RefreshHitboxes()
+    // Outlines zones and everything you can attack or pick up, and removes outlines of destroyed objects.
+    private void RefreshOutlines()
     {
-        foreach (var enemy in FindObjectsByType<Enemy>())
-            foreach (var shape in enemy.GetComponentsInChildren<Collider>())
-            {
-                bool hittable = !shape.isTrigger && (Physics.DefaultRaycastLayers & (1 << shape.gameObject.layer)) != 0;
-                if (hittable && !hitboxes.ContainsKey(shape)) hitboxes[shape] = NewLine("EnemyHitbox", Color.cyan, 0.02f);
-            }
+        foreach (var zone in FindObjectsByType<SafeZone>()) AddOutline(zone.GetComponent<Collider>(), "ZoneOutline", Color.green, 0.04f);
+        foreach (var zone in FindObjectsByType<DamageZone>()) AddOutline(zone.GetComponent<Collider>(), "ZoneOutline", Color.red, 0.04f);
+        foreach (var enemy in FindObjectsByType<Enemy>()) AddHitboxes(enemy, "EnemyHitbox", Color.cyan);
+        foreach (var item in FindObjectsByType<Item>()) AddHitboxes(item, "ItemHitbox", Color.white);
 
         var gone = new List<Collider>();
-        foreach (var pair in hitboxes)
+        foreach (var pair in outlines)
             if (pair.Key == null) gone.Add(pair.Key);
         foreach (var shape in gone)
         {
-            if (hitboxes[shape] != null) Destroy(hitboxes[shape].gameObject);
-            hitboxes.Remove(shape);
+            if (outlines[shape] != null) Destroy(outlines[shape].gameObject);
+            outlines.Remove(shape);
         }
     }
 
-    // Every frame, so the outlines stay on moving enemies.
+    private void AddHitboxes(Component owner, string lineName, Color color)
+    {
+        foreach (var shape in owner.GetComponentsInChildren<Collider>())
+        {
+            bool hittable = !shape.isTrigger && (Physics.DefaultRaycastLayers & (1 << shape.gameObject.layer)) != 0;
+            if (hittable) AddOutline(shape, lineName, color, 0.02f);
+        }
+    }
+
+    private void AddOutline(Collider shape, string lineName, Color color, float width)
+    {
+        if (shape != null && !outlines.ContainsKey(shape)) outlines[shape] = NewLine(lineName, color, width);
+    }
+
+    // Where a swing would land: yellow when ready, grey while cooling down.
+    // For a moment after a swing it stays where you swung: red for a hit, orange for a miss.
+    private void DrawAttackBox()
+    {
+        if (attack == null) attack = FindAnyObjectByType<PlayerAttack>();
+        if (attackLine == null) attackLine = NewLine("AttackBox", Color.yellow, 0.01f);
+        attackLine.enabled = visible && attack != null && attack.isActiveAndEnabled;
+        if (!attackLine.enabled) return;
+
+        bool swung = Time.time < attack.LastSwingTime + 0.3f;
+        PlayerAttack.Box box = swung ? attack.LastSwing : attack.CurrentBox();
+        attackLine.startColor = attackLine.endColor = swung
+            ? attack.LastSwingHit ? Color.red : new Color(1f, 0.5f, 0f)
+            : attack.Ready ? Color.yellow : Color.grey;
+        path.Clear();
+        foreach (int c in BoxPath) path.Add(box.Eye.MultiplyPoint3x4(box.Center + Vector3.Scale(box.Half, Corner(c))));
+        ApplyPath(attackLine);
+    }
+
+    private void ApplyPath(LineRenderer line)
+    {
+        line.positionCount = path.Count;
+        for (int i = 0; i < path.Count; i++) line.SetPosition(i, path[i]);
+    }
+
+    // Every frame, so the outlines stay on moving objects.
     private void LateUpdate()
     {
-        foreach (var pair in hitboxes)
+        DrawAttackBox();
+        foreach (var pair in outlines)
         {
             Collider shape = pair.Key;
             LineRenderer line = pair.Value;
@@ -64,8 +103,7 @@ public class DebugView : MonoBehaviour
             line.enabled = visible && shape != null && shape.enabled && shape.gameObject.activeInHierarchy;
             if (!line.enabled) continue;
             TraceShape(shape);
-            line.positionCount = path.Count;
-            for (int i = 0; i < path.Count; i++) line.SetPosition(i, path[i]);
+            ApplyPath(line);
         }
     }
 
@@ -92,11 +130,13 @@ public class DebugView : MonoBehaviour
             Vector3 half = box != null ? box.size / 2f : shape.bounds.extents;
             foreach (int c in BoxPath)
             {
-                Vector3 corner = center + Vector3.Scale(half, new Vector3((c & 1) == 0 ? -1 : 1, (c & 2) == 0 ? -1 : 1, (c & 4) == 0 ? -1 : 1));
+                Vector3 corner = center + Vector3.Scale(half, Corner(c));
                 path.Add(box != null ? t.TransformPoint(corner) : corner);
             }
         }
     }
+
+    private static Vector3 Corner(int c) => new Vector3((c & 1) == 0 ? -1 : 1, (c & 2) == 0 ? -1 : 1, (c & 4) == 0 ? -1 : 1);
 
     private static Vector3 Axis(int index) => index == 0 ? Vector3.right : index == 1 ? Vector3.up : Vector3.forward;
 
@@ -139,31 +179,6 @@ public class DebugView : MonoBehaviour
     // One path that covers all twelve edges of a box.
     private static readonly int[] BoxPath = { 0, 1, 3, 2, 0, 4, 5, 1, 5, 7, 3, 7, 6, 2, 6, 4 };
 
-    private void RefreshOutlines()
-    {
-        foreach (var zone in Resources.FindObjectsOfTypeAll<SafeZone>()) Outline(zone, Color.green);
-        foreach (var zone in Resources.FindObjectsOfTypeAll<DamageZone>()) Outline(zone, Color.red);
-    }
-
-    private void Outline(Component zone, Color color)
-    {
-        if (!zone.gameObject.scene.IsValid() || !zone.TryGetComponent(out Collider area)) return;
-        if (!outlines.TryGetValue(area, out LineRenderer line) || line == null)
-        {
-            line = NewLine("ZoneOutline", color, 0.04f);
-            outlines[area] = line;
-        }
-        line.enabled = area.enabled && area.gameObject.activeInHierarchy;
-
-        Bounds b = area.bounds;
-        line.positionCount = BoxPath.Length;
-        for (int i = 0; i < BoxPath.Length; i++)
-        {
-            int c = BoxPath[i];
-            line.SetPosition(i, new Vector3((c & 1) == 0 ? b.min.x : b.max.x, (c & 2) == 0 ? b.min.y : b.max.y, (c & 4) == 0 ? b.min.z : b.max.z));
-        }
-    }
-
     // Names the nearest zone under the crosshair, including one you are standing in.
     private void UpdateZoneLabel()
     {
@@ -177,13 +192,16 @@ public class DebugView : MonoBehaviour
         foreach (var pair in outlines)
         {
             if (pair.Key == null || pair.Value == null || !pair.Value.enabled) continue;
+            pair.Key.TryGetComponent(out SafeZone safe);
+            pair.Key.TryGetComponent(out DamageZone damage);
+            if (safe == null && damage == null) continue;
             Bounds b = pair.Key.bounds;
             float distance = 0f;
             bool inside = b.Contains(ray.origin);
             if (!inside && !b.IntersectRay(ray, out distance)) continue;
             if (distance >= best) continue;
             best = distance;
-            string info = pair.Key.TryGetComponent(out SafeZone safe) ? safe.DebugInfo : pair.Key.GetComponent<DamageZone>().DebugInfo;
+            string info = safe != null ? safe.DebugInfo : damage.DebugInfo;
             zoneLabel = pair.Key.name + "\n" + info + (inside ? "\n(you are inside)" : "\n" + distance.ToString("0.0") + " m away");
         }
     }
@@ -205,8 +223,6 @@ public class DebugView : MonoBehaviour
             openSections = toggled = 0; // Every section starts closed.
             if (!visible && MouseMode) SetMouse(false);
             nextRefresh = 0f;
-            foreach (var line in outlines.Values)
-                if (line != null) line.enabled = visible;
         }
         if (!visible) return;
         openSections ^= toggled;
@@ -219,7 +235,6 @@ public class DebugView : MonoBehaviour
         if (Time.unscaledTime < nextRefresh) return;
         nextRefresh = Time.unscaledTime + 0.2f;
         RefreshOutlines();
-        RefreshHitboxes();
         Refresh();
     }
 

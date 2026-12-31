@@ -2,20 +2,27 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
-// Left click hits every enemy inside a box in front of the camera.
+// Left click hits every enemy touching the attack box in front of the camera. Walls block it.
+[RequireComponent(typeof(PlayerStats))]
 public class PlayerAttack : MonoBehaviour
 {
-    [Tooltip("Multiplied by the class's strength when no weapon is equipped.")]
-    [SerializeField] private float fistDamage = 5f;
-    [SerializeField] private float range = 2.5f;
-    [SerializeField] private float width = 0.6f;
-    [SerializeField] private float height = 0.6f;
-    [SerializeField] private float cooldown = 0.5f;
-
+    // Attack boxes start this far from the camera, or halfway along when the reach is short.
     private const float Near = 0.5f;
+    private PlayerStats stats;
     private Camera view;
-    private LineRenderer outline;
-    private float nextAttack, hideAt;
+    private float nextAttack;
+
+    // The attack box as dev view draws it. Walls shorten it.
+    public struct Box
+    {
+        public Matrix4x4 Eye;
+        public Vector3 Center, Half;
+    }
+
+    public bool Ready => Time.time >= nextAttack;
+    public Box LastSwing { get; private set; }
+    public bool LastSwingHit { get; private set; }
+    public float LastSwingTime { get; private set; } = float.NegativeInfinity;
 
     // The weapon stays in the inventory while equipped.
     public Weapon Equipped { get; private set; }
@@ -23,23 +30,14 @@ public class PlayerAttack : MonoBehaviour
     // Equipping the same weapon again puts it away.
     public void Equip(Weapon weapon) => Equipped = Equipped == weapon ? null : weapon;
 
-    public float FistDamage => fistDamage * (TryGetComponent(out PlayerClass chosen) ? chosen.StrengthMultiplier : 1f);
-
-    private void Start()
+    private void Awake()
     {
+        stats = GetComponent<PlayerStats>();
         view = GetComponentInChildren<Camera>();
-        outline = new GameObject("AttackBox").AddComponent<LineRenderer>();
-        outline.transform.SetParent(view.transform, false);
-        outline.useWorldSpace = false;
-        outline.sharedMaterial = new Material(Shader.Find("Sprites/Default"));
-        outline.widthMultiplier = 0.01f;
-        outline.enabled = false;
     }
 
     private void Update()
     {
-        if (!DebugView.IsActive || Time.time >= hideAt) outline.enabled = false;
-
         // A dropped weapon becomes active again, so it is no longer equipped.
         if (Equipped != null && Equipped.gameObject.activeSelf) Equipped = null;
 
@@ -47,99 +45,87 @@ public class PlayerAttack : MonoBehaviour
         // The cursor is only locked when no menu is using the mouse.
         if (mouse == null || Cursor.lockState != CursorLockMode.Locked) return;
         if (!mouse.leftButton.wasPressedThisFrame || Time.time < nextAttack) return;
-        nextAttack = Time.time + (Equipped != null ? Equipped.Cooldown : cooldown);
-        float reach = Equipped != null ? Equipped.Range : range;
+        nextAttack = Time.time + (Equipped != null ? Equipped.Cooldown : stats.fistCooldown);
 
-        Transform eye = view.transform;
-        var half = new Vector3(width, height, reach - Near) / 2f;
-        var center = new Vector3(0f, 0f, Near + half.z);
-        var struck = new HashSet<Enemy>();
-        foreach (var other in Physics.OverlapBox(eye.TransformPoint(center), half, eye.rotation, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+        Box box = FullBox();
+        var struck = FindTargets(box.Eye, box.Center, box.Half, out float depth);
+        foreach (var enemy in struck) enemy.TakeDamage(Equipped != null ? Equipped.Damage : stats.PunchDamage);
+
+        LastSwing = Shorten(box, depth);
+        LastSwingHit = struck.Count > 0;
+        LastSwingTime = Time.time;
+    }
+
+    // Where a swing would land right now.
+    public Box CurrentBox()
+    {
+        Box box = FullBox();
+        SweepToWalls(box.Eye, box.Center, box.Half, out float depth);
+        return Shorten(box, depth);
+    }
+
+    private Box FullBox()
+    {
+        float reach = Equipped != null ? Equipped.Range : stats.fistReach;
+        float start = Mathf.Min(Near, reach / 2f);
+        var half = new Vector3(stats.attackWidth, stats.attackHeight, reach - start) / 2f;
+        return new Box
+        {
+            // Position and rotation only: the player's stretched scale would push the box off target when looking up or down.
+            Eye = Matrix4x4.TRS(view.transform.position, view.transform.rotation, Vector3.one),
+            Center = new Vector3(0f, 0f, start + half.z),
+            Half = half
+        };
+    }
+
+    private static Box Shorten(Box box, float depth)
+    {
+        float start = box.Center.z - box.Half.z;
+        box.Half.z = Mathf.Max(0f, depth - start) / 2f;
+        box.Center.z = start + box.Half.z;
+        return box;
+    }
+
+    // Every enemy touching the attack box that isn't fully behind a wall. Each is listed once.
+    private HashSet<Enemy> FindTargets(Matrix4x4 eye, Vector3 center, Vector3 half, out float depth)
+    {
+        var found = new HashSet<Enemy>();
+        HashSet<Collider> open = SweepToWalls(eye, center, half, out depth);
+        foreach (var other in Physics.OverlapBox(eye.MultiplyPoint3x4(center), half, eye.rotation, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
         {
             Enemy enemy = other.GetComponentInParent<Enemy>();
-            if (enemy == null || struck.Contains(enemy)) continue;
-            if (!CanReach(eye, other, center, half)) continue;
-            struck.Add(enemy);
-            enemy.TakeDamage(Equipped != null ? Equipped.Damage : FistDamage);
+            if (enemy != null && open.Contains(other)) found.Add(enemy);
         }
-
-        if (DebugView.IsActive) Show(center, half, struck.Count > 0);
+        return found;
     }
 
-    // True if any part of the enemy inside the attack box is in the open: head, legs or one side.
-    private static bool CanReach(Transform eye, Collider target, Vector3 center, Vector3 half)
+    // Splits the attack box into a grid of small boxes and pushes each one forward from the camera until it meets a wall.
+    // Returns the enemy colliders they touch on the way, and how far the furthest one got. Partial cover only stops the small boxes it covers.
+    private HashSet<Collider> SweepToWalls(Matrix4x4 eye, Vector3 center, Vector3 half, out float depth)
     {
-        if (IsClear(eye.position, target.bounds.center, target)) return true;
-
-        // The part of the attack box the enemy fills, as seen from the camera.
-        Bounds bounds = target.bounds;
-        Vector3 min = Vector3.positiveInfinity, max = Vector3.negativeInfinity;
-        for (int i = 0; i < 8; i++)
-        {
-            var corner = new Vector3((i & 1) == 0 ? -1 : 1, (i & 2) == 0 ? -1 : 1, (i & 4) == 0 ? -1 : 1);
-            Vector3 local = eye.InverseTransformPoint(bounds.center + Vector3.Scale(bounds.extents, corner));
-            min = Vector3.Min(min, local);
-            max = Vector3.Max(max, local);
-        }
-        min = Vector3.Max(min, center - half);
-        max = Vector3.Min(max, center + half);
-
-        // Look at a grid of spots across that area.
-        const int Spots = 9;
-        float depth = (min.z + max.z) / 2f;
-        var box = new Bounds(center, half * 2f + Vector3.one * 0.01f);
-        for (int x = 0; x < Spots; x++)
-            for (int y = 0; y < Spots; y++)
+        const int Cells = 5;
+        const float Thin = 0.01f;
+        var touched = new HashSet<Collider>();
+        var cell = new Vector3(half.x / Cells, half.y / Cells, Thin);
+        Vector3 forward = eye.MultiplyVector(Vector3.forward);
+        float length = center.z + half.z - Thin;
+        depth = 0f;
+        for (int x = 0; x < Cells; x++)
+            for (int y = 0; y < Cells; y++)
             {
-                var spot = new Vector3(Mathf.Lerp(min.x, max.x, (x + 0.5f) / Spots), Mathf.Lerp(min.y, max.y, (y + 0.5f) / Spots), depth);
-                Vector3 end = eye.TransformPoint(spot * ((center.z + half.z) / depth));
-                if (IsClear(eye.position, end, target, out Vector3 touched) && box.Contains(eye.InverseTransformPoint(touched))) return true;
+                var start = new Vector3(center.x - half.x + cell.x * (2 * x + 1), center.y - half.y + cell.y * (2 * y + 1), 0f);
+                var hits = Physics.BoxCastAll(eye.MultiplyPoint3x4(start), cell, forward, eye.rotation, length, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+                float wall = float.PositiveInfinity;
+                foreach (var hit in hits)
+                    if (IsWall(hit.collider)) wall = Mathf.Min(wall, hit.distance);
+                depth = Mathf.Max(depth, Mathf.Min(wall, length) + Thin);
+                foreach (var hit in hits)
+                    if (hit.distance <= wall && hit.collider.GetComponentInParent<Enemy>() != null) touched.Add(hit.collider);
             }
-        return false;
+        return touched;
     }
 
-    // True if nothing solid is between the camera and the target's centre.
-    private static bool IsClear(Vector3 from, Vector3 to, Collider target)
-    {
-        Trace(from, to, target, out float targetDistance, out float blockDistance);
-        // The line never touches the target when the camera is inside it.
-        return Mathf.Min(targetDistance, Vector3.Distance(from, to)) <= blockDistance;
-    }
-
-    // True if the line touches the target before anything solid.
-    private static bool IsClear(Vector3 from, Vector3 to, Collider target, out Vector3 touched)
-    {
-        Trace(from, to, target, out float targetDistance, out float blockDistance);
-        bool clear = !float.IsInfinity(targetDistance) && targetDistance <= blockDistance;
-        touched = clear ? from + (to - from).normalized * targetDistance : from;
-        return clear;
-    }
-
-    // Distances to the target and to the nearest solid thing. Enemies and items never block.
-    private static void Trace(Vector3 from, Vector3 to, Collider target, out float targetDistance, out float blockDistance)
-    {
-        targetDistance = blockDistance = float.PositiveInfinity;
-        Vector3 line = to - from;
-        foreach (var hit in Physics.RaycastAll(from, line.normalized, line.magnitude, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
-        {
-            if (hit.collider == target) targetDistance = hit.distance;
-            else if (hit.collider.GetComponentInParent<Enemy>() == null && hit.collider.GetComponentInParent<Item>() == null)
-                blockDistance = Mathf.Min(blockDistance, hit.distance);
-        }
-    }
-
-    // Draws the box for a moment: red if it hit something, yellow if not.
-    private void Show(Vector3 c, Vector3 h, bool hit)
-    {
-        int[] path = { 0, 1, 3, 2, 0, 4, 5, 1, 5, 7, 3, 7, 6, 2, 6, 4 };
-        outline.positionCount = path.Length;
-        for (int i = 0; i < path.Length; i++)
-        {
-            int p = path[i];
-            outline.SetPosition(i, c + Vector3.Scale(h, new Vector3((p & 1) == 0 ? -1 : 1, (p & 2) == 0 ? -1 : 1, (p & 4) == 0 ? -1 : 1)));
-        }
-        outline.startColor = outline.endColor = hit ? Color.red : Color.yellow;
-        outline.enabled = true;
-        hideAt = Time.time + 0.3f;
-    }
+    // Anything solid except enemies, items and the player.
+    private bool IsWall(Collider other) =>
+        !other.transform.IsChildOf(transform) && other.GetComponentInParent<Enemy>() == null && other.GetComponentInParent<Item>() == null;
 }

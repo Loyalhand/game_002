@@ -2,6 +2,8 @@ using System;
 using UnityEngine;
 using UnityEngine.Serialization;
 
+public enum PlayerAttribute { Strength, Intelligence, Dexterity, Vitality, Endurance }
+
 // Every number that describes the player lives here. The other player scripts read from it.
 // Base stats are the same for everyone; the player's class multiplies them.
 [DisallowMultipleComponent]
@@ -29,6 +31,13 @@ public class PlayerStats : MonoBehaviour
     public ClassMultipliers tank = new ClassMultipliers { strengthMultiplier = 3f, intelligenceMultiplier = 0.6f, dexterityMultiplier = 0.7f, vitalityMultiplier = 1.5f, enduranceMultiplier = 0.9f, speedMultiplier = 1f, jumpMultiplier = 0.8f, weightMultiplier = 1.5f, weightThreshold = 0.8f };
     public ClassMultipliers rogue = new ClassMultipliers { strengthMultiplier = 1.5f, intelligenceMultiplier = 1.1f, dexterityMultiplier = 1.6f, vitalityMultiplier = 0.75f, enduranceMultiplier = 1.4f, speedMultiplier = 1f, jumpMultiplier = 1.3f, weightMultiplier = 0.8f, weightThreshold = 0.6f };
     public ClassMultipliers mage = new ClassMultipliers { strengthMultiplier = 1f, intelligenceMultiplier = 2f, dexterityMultiplier = 0.9f, vitalityMultiplier = 0.6f, enduranceMultiplier = 0.8f, speedMultiplier = 1f, jumpMultiplier = 1.1f, weightMultiplier = 0.6f, weightThreshold = 0.5f };
+
+    [Header("Level")]
+    [Tooltip("Goes up with experience. Each level gives points to spend on attributes.")]
+    [Min(1)] public int level = 1;
+    [Tooltip("Experience needed to go from level 1 to 2. Level 2 to 3 needs twice this, 3 to 4 three times, and so on.")]
+    [Min(1f)] public float baseExperienceToLevel = 100f;
+    [Min(0)] public int pointsPerLevel = 1;
 
     [Header("Attributes")]
     [Tooltip("Scales fist damage, and damage of weapons that use strength. 10 = base damage.")]
@@ -110,6 +119,21 @@ public class PlayerStats : MonoBehaviour
         return equipped.BaseDamage * scale / 10f;
     }
 
+    public float ExperienceToLevel => baseExperienceToLevel * level;
+
+    // The attribute before class multipliers. Can be read or changed.
+    public ref float Base(PlayerAttribute attribute)
+    {
+        switch (attribute)
+        {
+            case PlayerAttribute.Strength: return ref baseStrength;
+            case PlayerAttribute.Intelligence: return ref baseIntelligence;
+            case PlayerAttribute.Dexterity: return ref baseDexterity;
+            case PlayerAttribute.Vitality: return ref baseVitality;
+            default: return ref baseEndurance;
+        }
+    }
+
     public float Strength => baseStrength * Current.strengthMultiplier;
     public float Intelligence => baseIntelligence * Current.intelligenceMultiplier;
     public float Dexterity => baseDexterity * Current.dexterityMultiplier;
@@ -130,11 +154,14 @@ public class PlayerStats : MonoBehaviour
     public bool IsSlowed(float weight) => weight > 0f && !IsOverloaded(weight) && weight >= WeightThreshold - Margin;
     public float WeightSpeed(float weight) => IsOverloaded(weight) ? overloadedSpeed : IsSlowed(weight) ? weightPenalty : 1f;
 
+    private PlayerClass chosen;
+
     private ClassMultipliers Current
     {
         get
         {
-            ClassType type = TryGetComponent(out PlayerClass chosen) ? chosen.Type : ClassType.Warrior;
+            if (chosen == null) TryGetComponent(out chosen);
+            ClassType type = chosen != null ? chosen.Type : ClassType.Warrior;
             return type == ClassType.Tank ? tank : type == ClassType.Rogue ? rogue : type == ClassType.Mage ? mage : warrior;
         }
     }

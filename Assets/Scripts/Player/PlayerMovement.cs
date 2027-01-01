@@ -29,6 +29,7 @@ public class PlayerMovement : MonoBehaviour
         stamina = GetComponent<PlayerStamina>();
         if (!TryGetComponent<PlayerAttack>(out _)) gameObject.AddComponent<PlayerAttack>();
         if (!TryGetComponent(out health)) health = gameObject.AddComponent<PlayerHealth>();
+        if (!TryGetComponent<PlayerLevel>(out _)) gameObject.AddComponent<PlayerLevel>();
         yaw = transform.eulerAngles.y;
     }
 
@@ -69,7 +70,7 @@ public class PlayerMovement : MonoBehaviour
     private void Move()
     {
         Keyboard keyboard = Keyboard.current;
-        bool canInput = keyboard != null && !DebugView.MouseMode && !settings.IsOpen && !inventory.IsOpen;
+        bool canInput = keyboard != null && !GameConsole.IsOpen && !DebugView.MouseMode && !settings.IsOpen && !inventory.IsOpen;
 
         Vector3 direction = Vector3.zero;
         if (canInput)

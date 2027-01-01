@@ -32,6 +32,7 @@ public class DebugView : MonoBehaviour
     private readonly Dictionary<Collider, LineRenderer> outlines = new Dictionary<Collider, LineRenderer>();
     private LineRenderer attackLine;
     private PlayerAttack attack;
+    private Enemy[] enemies = new Enemy[0];
     private readonly List<Vector3> path = new List<Vector3>();
 
     // Outlines zones and everything you can attack or pick up, and removes outlines of destroyed objects.
@@ -39,7 +40,8 @@ public class DebugView : MonoBehaviour
     {
         foreach (var zone in FindObjectsByType<SafeZone>()) AddOutline(zone.GetComponent<Collider>(), "ZoneOutline", Color.green, 0.04f);
         foreach (var zone in FindObjectsByType<DamageZone>()) AddOutline(zone.GetComponent<Collider>(), "ZoneOutline", Color.red, 0.04f);
-        foreach (var enemy in FindObjectsByType<Enemy>()) AddHitboxes(enemy, "EnemyHitbox", Color.cyan);
+        enemies = FindObjectsByType<Enemy>();
+        foreach (var enemy in enemies) AddHitboxes(enemy, "EnemyHitbox", Color.cyan);
         foreach (var item in FindObjectsByType<Item>()) AddHitboxes(item, "ItemHitbox", Color.white);
 
         var gone = new List<Collider>();
@@ -121,6 +123,12 @@ public class DebugView : MonoBehaviour
             float straight = Mathf.Max(0f, capsule.height * scale[up] / 2f - radius);
             TraceCapsule(t.TransformPoint(capsule.center), t.rotation * Axis(up), t.rotation * Axis(side), t.rotation * Axis(front), radius, straight);
         }
+        else if (shape is CharacterController)
+        {
+            // Always upright, whatever the object's rotation.
+            Bounds b = shape.bounds;
+            TraceCapsule(b.center, Vector3.up, Vector3.right, Vector3.forward, b.extents.x, Mathf.Max(0f, b.extents.y - b.extents.x));
+        }
         else if (shape is SphereCollider sphere)
             TraceCapsule(t.TransformPoint(sphere.center), t.up, t.right, t.forward, sphere.radius * Mathf.Max(scale.x, scale.y, scale.z), 0f);
         else
@@ -184,7 +192,7 @@ public class DebugView : MonoBehaviour
     {
         zoneLabel = "";
         Camera view = Camera.main;
-        var player = FindAnyObjectByType<PlayerMovement>();
+        var player = PlayerHealth.Current;
         if (player != null) view = player.GetComponentInChildren<Camera>();
         if (view == null) return;
         var ray = new Ray(view.transform.position, view.transform.forward);
@@ -213,13 +221,16 @@ public class DebugView : MonoBehaviour
         if (Debug.isDebugBuild) DontDestroyOnLoad(new GameObject("DebugView", typeof(DebugView)));
     }
 
+    // Hidden, it needs no layout step.
+    private void Awake() => useGUILayout = false;
+
     private void Update()
     {
         Keyboard keys = Keyboard.current;
         if (keys == null) return;
         if (keys.f3Key.wasPressedThisFrame)
         {
-            visible = IsActive = !visible;
+            visible = IsActive = useGUILayout = !visible;
             openSections = toggled = 0; // Every section starts closed.
             if (!visible && MouseMode) SetMouse(false);
             nextRefresh = 0f;
@@ -247,16 +258,8 @@ public class DebugView : MonoBehaviour
 
     private void PickLookedAt()
     {
-        var player = FindAnyObjectByType<PlayerMovement>();
-        if (player == null) return;
-        Transform eye = player.GetComponentInChildren<Camera>().transform;
-        float best = float.MaxValue;
-        foreach (var hit in Physics.RaycastAll(eye.position, eye.forward, 100f, ~0, QueryTriggerInteraction.Ignore))
-        {
-            if (hit.transform.IsChildOf(player.transform) || hit.distance >= best) continue;
-            best = hit.distance;
-            target = hit.collider.gameObject;
-        }
+        Collider aimed = Scan.Aimed(100f, ~0);
+        if (aimed != null) target = aimed.gameObject;
         nextRefresh = 0f;
     }
 
@@ -297,7 +300,7 @@ public class DebugView : MonoBehaviour
     // Sets the object on the ground a few units in front of the player.
     private void Place(GameObject spawned)
     {
-        var player = FindAnyObjectByType<PlayerMovement>();
+        var player = PlayerHealth.Current;
         if (player == null) return;
         Vector3 spot = player.transform.position + player.transform.forward * 3f;
         spawned.SetActive(false);
@@ -310,6 +313,7 @@ public class DebugView : MonoBehaviour
         float lift = 0f;
         if (spawned.TryGetComponent(out Collider shape)) lift = spot.y - shape.bounds.min.y;
         spawned.transform.position = new Vector3(spot.x, ground + lift, spot.z);
+        Physics.SyncTransforms(); // Or a CharacterController would move it back.
         nextRefresh = 0f;
     }
 
@@ -319,7 +323,7 @@ public class DebugView : MonoBehaviour
         if (playerClass == null) playerClass = FindAnyObjectByType<PlayerClass>();
         if (target == null)
         {
-            var player = FindAnyObjectByType<PlayerMovement>();
+            var player = PlayerHealth.Current;
             if (player != null) target = player.gameObject;
         }
 
@@ -397,14 +401,30 @@ public class DebugView : MonoBehaviour
         return open;
     }
 
+    // Name, tier and health above each nearby enemy.
+    private void DrawEnemyLabels()
+    {
+        Camera view = Camera.main;
+        if (view == null || Event.current.type != EventType.Repaint) return;
+        var style = new GUIStyle(GUI.skin.box) { alignment = TextAnchor.MiddleCenter };
+        foreach (var enemy in enemies)
+        {
+            if (enemy == null) continue;
+            Vector3 screen = view.WorldToScreenPoint(enemy.Top);
+            if (screen.z <= 0f || screen.z > 15f) continue;
+            GUI.Box(new Rect(screen.x - 110, Screen.height - screen.y - 12, 220, 24), enemy.Name + " [" + enemy.Tier + "]  " + Mathf.CeilToInt(enemy.Health) + " / " + Mathf.CeilToInt(enemy.MaxHealth), style);
+        }
+    }
+
     private void OnGUI()
     {
         if (!visible) return;
+        DrawEnemyLabels();
         GUI.skin.label.richText = true;
         if (zoneLabel.Length > 0)
         {
             var style = new GUIStyle(GUI.skin.box) { fontSize = 18, alignment = TextAnchor.MiddleCenter };
-            GUI.Box(new Rect(Screen.width / 2f - 170, Screen.height / 2f + 60, 340, 80), zoneLabel, style);
+            GUI.Box(new Rect(Screen.width / 2f - 170, Screen.height / 2f + 60, 340, 105), zoneLabel, style);
         }
         GUILayout.BeginArea(new Rect(10, 10, 440, Screen.height - 20));
         GUILayout.BeginVertical(GUI.skin.box);

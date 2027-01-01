@@ -13,7 +13,7 @@ public class PlayerInventory : MonoBehaviour
     public bool IsOpen => window != null && window.activeSelf;
 
     // Picked-up objects are deactivated and kept, so dropping one restores its model and settings.
-    private List<GameObject>[] slots;
+    private List<Item>[] slots;
     private Image[] icons;
     private Text[] labels;
     private GameObject window;
@@ -26,36 +26,42 @@ public class PlayerInventory : MonoBehaviour
         stats = GetComponent<PlayerStats>();
         view = GetComponentInChildren<Camera>();
         settings = GetComponent<LookSettings>();
-        slots = new List<GameObject>[stats.slotCount];
-        for (int i = 0; i < slots.Length; i++) slots[i] = new List<GameObject>();
+        slots = new List<Item>[stats.slotCount];
+        for (int i = 0; i < slots.Length; i++) slots[i] = new List<Item>();
         BuildUi();
         window.SetActive(false);
     }
 
     private void Update()
     {
-        prompt.text = "";
         Keyboard keyboard = Keyboard.current;
-        if (keyboard == null || settings.IsOpen || DebugView.MouseMode) return;
-        if (keyboard.tabKey.wasPressedThisFrame) SetOpen(!IsOpen);
-        if (IsOpen) return;
+        bool busy = keyboard == null || settings.IsOpen || DebugView.MouseMode || GameConsole.IsOpen;
+        if (!busy && keyboard.tabKey.wasPressedThisFrame) SetOpen(!IsOpen);
+        // Set once per frame, because every change makes the text redraw.
+        prompt.text = busy || IsOpen ? "" : LookForItem(keyboard);
+    }
 
+    // Picks up the aimed item if E is pressed, and returns what the prompt should say.
+    private string LookForItem(Keyboard keyboard)
+    {
         float carried = CarriedWeight;
-        if (stats.IsOverloaded(carried)) prompt.text = "Overloaded: press Tab and drop something";
+        bool overloaded = stats.IsOverloaded(carried);
+        string message = overloaded ? "Overloaded: press Tab and drop something" : "";
         Item item = FindAimedItem();
-        if (item == null) return;
+        if (item == null) return message;
 
         int slot = FindSlot(item);
         bool tooHeavy = !stats.CanCarry(carried + item.weight);
-        if (!stats.IsOverloaded(carried))
-            prompt.text = slot < 0 ? "Inventory full" : tooHeavy ? item.itemName + " is too heavy to carry"
+        if (!overloaded)
+            message = slot < 0 ? "Inventory full" : tooHeavy ? item.itemName + " is too heavy to carry"
                 : "[E] Pick up " + item.itemName + (stats.IsOverloaded(carried + item.weight) ? " (will overload you)" : "");
         if (slot >= 0 && !tooHeavy && keyboard.eKey.wasPressedThisFrame)
         {
-            slots[slot].Add(item.gameObject);
+            slots[slot].Add(item);
             item.gameObject.SetActive(false);
             Refresh(slot);
         }
+        return message;
     }
 
     // Total weight of everything in the inventory, including the equipped weapon.
@@ -65,7 +71,7 @@ public class PlayerInventory : MonoBehaviour
         {
             float total = 0f;
             foreach (var slot in slots)
-                foreach (var held in slot) total += held.GetComponent<Item>().weight;
+                foreach (var held in slot) total += held.weight;
             return total;
         }
     }
@@ -82,8 +88,10 @@ public class PlayerInventory : MonoBehaviour
 
         Item best = null;
         float bestAngle = stats.aimAssist;
-        foreach (var other in Physics.OverlapSphere(eye.position, stats.interactReach, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+        int count = Scan.Sphere(eye.position, stats.interactReach);
+        for (int i = 0; i < count; i++)
         {
+            Collider other = Scan.Touching[i];
             Item item = other.GetComponentInParent<Item>();
             if (item == null) continue;
             FindParts(other, eye);
@@ -122,8 +130,9 @@ public class PlayerInventory : MonoBehaviour
         // Stops just short, so the floor an item rests on doesn't count.
         float distance = line.magnitude - 0.02f;
         if (distance <= 0f) return false;
-        foreach (var hit in Physics.RaycastAll(from, line.normalized, distance, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
-            if (hit.collider.GetComponentInParent<Item>() == null && !hit.transform.IsChildOf(transform)) return true;
+        int count = Scan.Ray(from, line.normalized, distance);
+        for (int i = 0; i < count; i++)
+            if (!Scan.Hits[i].transform.IsChildOf(transform) && Scan.Hits[i].collider.GetComponentInParent<Item>() == null) return true;
         return false;
     }
 
@@ -142,7 +151,7 @@ public class PlayerInventory : MonoBehaviour
         for (int i = 0; i < slots.Length; i++)
         {
             if (slots[i].Count == 0) { if (empty < 0) empty = i; continue; }
-            Item held = slots[i][0].GetComponent<Item>();
+            Item held = slots[i][0];
             if (held.itemName == item.itemName && slots[i].Count < held.maxStack) return i;
         }
         return empty;
@@ -152,7 +161,7 @@ public class PlayerInventory : MonoBehaviour
     {
         int count = slots[slot].Count;
         if (count == 0) return;
-        GameObject dropped = slots[slot][count - 1];
+        Item dropped = slots[slot][count - 1];
         slots[slot].RemoveAt(count - 1);
 
         // Place it ahead of the player, stopping short of walls.
@@ -161,7 +170,7 @@ public class PlayerInventory : MonoBehaviour
         if (Physics.Raycast(view.transform.position, forward, out RaycastHit wall, distance))
             distance = Mathf.Max(0f, wall.distance - 0.4f);
         Vector3 position = view.transform.position + forward * distance;
-        dropped.SetActive(true);
+        dropped.gameObject.SetActive(true);
         dropped.transform.position = position;
         // Toss it forward and let physics land it.
         if (dropped.TryGetComponent(out Rigidbody body))
@@ -184,7 +193,7 @@ public class PlayerInventory : MonoBehaviour
     private void Refresh(int i)
     {
         int count = slots[i].Count;
-        Item item = count > 0 ? slots[i][0].GetComponent<Item>() : null;
+        Item item = count > 0 ? slots[i][0] : null;
         icons[i].enabled = item != null;
         if (item != null) icons[i].color = item.iconColor;
         labels[i].text = item == null ? "" : item.itemName + " x" + count;
@@ -201,17 +210,17 @@ public class PlayerInventory : MonoBehaviour
 
     private void BuildUi()
     {
-        Transform hud = MakeCanvas("InventoryHud", -1);
-        Text crosshair = MakeText(hud, 28, Vector2.zero, new Vector2(40, 40));
+        Transform hud = Ui.MakeCanvas("InventoryHud", -1);
+        Text crosshair = Ui.MakeText(hud, 28, Vector2.zero, new Vector2(40, 40));
         crosshair.text = "+";
-        prompt = MakeText(hud, 28, new Vector2(0, -60), new Vector2(600, 40));
+        prompt = Ui.MakeText(hud, 28, new Vector2(0, -60), new Vector2(600, 40));
 
-        window = MakeCanvas("InventoryWindow", 0).gameObject;
+        window = Ui.MakeCanvas("InventoryWindow", 0).gameObject;
         window.AddComponent<GraphicRaycaster>();
-        Image panel = MakeImage(window.transform, new Color(0.1f, 0.1f, 0.1f, 0.9f), Vector2.zero, new Vector2(760, 700));
-        MakeText(panel.transform, 36, new Vector2(0, 310), new Vector2(700, 50)).text = "Inventory";
-        weightLabel = MakeText(panel.transform, 22, new Vector2(0, 280), new Vector2(700, 30));
-        MakeText(panel.transform, 22, new Vector2(0, -315), new Vector2(700, 40)).text = "Left-click drops one. Right-click equips a weapon. Tab to close.";
+        Image panel = Ui.MakeImage(window.transform, new Color(0.1f, 0.1f, 0.1f, 0.9f), Vector2.zero, new Vector2(760, 700));
+        Ui.MakeText(panel.transform, 36, new Vector2(0, 310), new Vector2(700, 50)).text = "Inventory";
+        weightLabel = Ui.MakeText(panel.transform, 22, new Vector2(0, 280), new Vector2(700, 30));
+        Ui.MakeText(panel.transform, 22, new Vector2(0, -315), new Vector2(700, 40)).text = "Left-click drops one. Right-click equips a weapon. Tab to close.";
 
         icons = new Image[slots.Length];
         labels = new Text[slots.Length];
@@ -219,7 +228,7 @@ public class PlayerInventory : MonoBehaviour
         {
             int index = i;
             var position = new Vector2((i % 5 - 2) * 140, 200 - (i / 5) * 140);
-            Image slot = MakeImage(panel.transform, new Color(0.25f, 0.25f, 0.25f), position, new Vector2(128, 128));
+            Image slot = Ui.MakeImage(panel.transform, new Color(0.25f, 0.25f, 0.25f), position, new Vector2(128, 128));
             slot.gameObject.AddComponent<Button>().onClick.AddListener(() => Drop(index));
             var rightClick = new EventTrigger.Entry { eventID = EventTriggerType.PointerClick };
             rightClick.callback.AddListener(data =>
@@ -227,47 +236,10 @@ public class PlayerInventory : MonoBehaviour
                 if (((PointerEventData)data).button == PointerEventData.InputButton.Right) Equip(index);
             });
             slot.gameObject.AddComponent<EventTrigger>().triggers.Add(rightClick);
-            icons[i] = MakeImage(slot.transform, Color.white, new Vector2(0, 16), new Vector2(64, 64));
+            icons[i] = Ui.MakeImage(slot.transform, Color.white, new Vector2(0, 16), new Vector2(64, 64));
             icons[i].raycastTarget = false;
             icons[i].enabled = false;
-            labels[i] = MakeText(slot.transform, 18, new Vector2(0, -44), new Vector2(124, 30));
+            labels[i] = Ui.MakeText(slot.transform, 18, new Vector2(0, -44), new Vector2(124, 30));
         }
-    }
-
-    private static Transform MakeCanvas(string name, int order)
-    {
-        var canvas = new GameObject(name, typeof(Canvas), typeof(CanvasScaler));
-        var component = canvas.GetComponent<Canvas>();
-        component.renderMode = RenderMode.ScreenSpaceOverlay;
-        component.sortingOrder = order;
-        var scaler = canvas.GetComponent<CanvasScaler>();
-        scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-        scaler.referenceResolution = new Vector2(1920, 1080);
-        scaler.matchWidthOrHeight = 0.5f;
-        return canvas.transform;
-    }
-
-    private static Image MakeImage(Transform parent, Color color, Vector2 position, Vector2 size)
-    {
-        var image = new GameObject("Image", typeof(Image)).GetComponent<Image>();
-        image.transform.SetParent(parent, false);
-        image.color = color;
-        image.rectTransform.anchoredPosition = position;
-        image.rectTransform.sizeDelta = size;
-        return image;
-    }
-
-    private static Text MakeText(Transform parent, int fontSize, Vector2 position, Vector2 size)
-    {
-        var text = new GameObject("Label", typeof(Text)).GetComponent<Text>();
-        text.transform.SetParent(parent, false);
-        text.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-        text.fontSize = fontSize;
-        text.color = Color.white;
-        text.alignment = TextAnchor.MiddleCenter;
-        text.raycastTarget = false;
-        text.rectTransform.anchoredPosition = position;
-        text.rectTransform.sizeDelta = size;
-        return text;
     }
 }

@@ -27,7 +27,7 @@ public class LookSettings : MonoBehaviour
 
     private void Update()
     {
-        if (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame)
+        if (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame && !GameConsole.IsOpen)
         {
             var inventory = GetComponent<PlayerInventory>();
             if (inventory != null && inventory.IsOpen) inventory.SetOpen(false);
@@ -51,18 +51,9 @@ public class LookSettings : MonoBehaviour
             new GameObject("EventSystem", typeof(EventSystem))
                 .AddComponent<InputSystemUIInputModule>().AssignDefaultActions();
 
-        var canvas = new GameObject("SettingsMenu", typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
-        canvas.GetComponent<Canvas>().renderMode = RenderMode.ScreenSpaceOverlay;
-        var scaler = canvas.GetComponent<CanvasScaler>();
-        scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-        scaler.referenceResolution = new Vector2(1920, 1080);
-        scaler.matchWidthOrHeight = 0.5f;
-        menu = canvas;
-
-        var panel = new GameObject("Panel", typeof(Image));
-        panel.transform.SetParent(canvas.transform, false);
-        panel.GetComponent<Image>().color = new Color(0.1f, 0.1f, 0.1f, 0.9f);
-        ((RectTransform)panel.transform).sizeDelta = new Vector2(600, 420);
+        menu = Ui.MakeCanvas("SettingsMenu", 0).gameObject;
+        menu.AddComponent<GraphicRaycaster>();
+        Image panel = Ui.MakeImage(menu.transform, new Color(0.1f, 0.1f, 0.1f, 0.9f), Vector2.zero, new Vector2(600, 420));
 
         Label(panel.transform, "Settings", 160);
         AddSlider(panel.transform, "Mouse Sensitivity", "MouseSensitivity", 0.01f, 1f, mouseSensitivity, "0.00", 90,
@@ -70,13 +61,8 @@ public class LookSettings : MonoBehaviour
         AddSlider(panel.transform, "Field of View", "FieldOfView", 40f, 110f, fieldOfView, "0", -30,
             v => view.fieldOfView = fieldOfView = v);
 
-        var button = new GameObject("ResumeButton", typeof(Image), typeof(Button));
-        button.transform.SetParent(panel.transform, false);
-        var rect = (RectTransform)button.transform;
-        rect.sizeDelta = new Vector2(220, 60);
-        rect.anchoredPosition = new Vector2(0, -150);
-        button.GetComponent<Image>().color = new Color(0.25f, 0.45f, 0.8f);
-        button.GetComponent<Button>().onClick.AddListener(() => SetOpen(false));
+        Image button = Ui.MakeImage(panel.transform, new Color(0.25f, 0.45f, 0.8f), new Vector2(0, -150), new Vector2(220, 60));
+        button.gameObject.AddComponent<Button>().onClick.AddListener(() => SetOpen(false));
         Label(button.transform, "Resume", 0);
     }
 
@@ -103,19 +89,10 @@ public class LookSettings : MonoBehaviour
             PlayerPrefs.SetFloat(key, v);
         });
     }
-
     private static Text Label(Transform parent, string content, float y)
     {
-        var text = new GameObject("Label", typeof(Text)).GetComponent<Text>();
-        text.transform.SetParent(parent, false);
-        text.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-        text.fontSize = 32;
-        text.color = Color.white;
-        text.alignment = TextAnchor.MiddleCenter;
-        text.raycastTarget = false;
+        Text text = Ui.MakeText(parent, 32, new Vector2(0, y), new Vector2(500, 50));
         text.text = content;
-        text.rectTransform.sizeDelta = new Vector2(500, 50);
-        text.rectTransform.anchoredPosition = new Vector2(0, y);
         return text;
     }
 }

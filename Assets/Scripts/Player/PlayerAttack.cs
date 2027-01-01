@@ -11,6 +11,7 @@ public class PlayerAttack : MonoBehaviour
     private PlayerStats stats;
     private Camera view;
     private float nextAttack;
+    private readonly HashSet<Collider> touched = new HashSet<Collider>();
 
     // The attack box as dev view draws it. Walls shorten it.
     public struct Box
@@ -43,7 +44,7 @@ public class PlayerAttack : MonoBehaviour
 
         Mouse mouse = Mouse.current;
         // The cursor is only locked when no menu is using the mouse.
-        if (mouse == null || Cursor.lockState != CursorLockMode.Locked) return;
+        if (mouse == null || GameConsole.IsOpen || Cursor.lockState != CursorLockMode.Locked) return;
         if (!mouse.leftButton.wasPressedThisFrame || Time.time < nextAttack) return;
         nextAttack = Time.time + (Equipped != null ? Equipped.Cooldown : stats.fistCooldown);
 
@@ -105,7 +106,7 @@ public class PlayerAttack : MonoBehaviour
     {
         const int Cells = 5;
         const float Thin = 0.01f;
-        var touched = new HashSet<Collider>();
+        touched.Clear();
         var cell = new Vector3(half.x / Cells, half.y / Cells, Thin);
         Vector3 forward = eye.MultiplyVector(Vector3.forward);
         float length = center.z + half.z - Thin;
@@ -114,18 +115,14 @@ public class PlayerAttack : MonoBehaviour
             for (int y = 0; y < Cells; y++)
             {
                 var start = new Vector3(center.x - half.x + cell.x * (2 * x + 1), center.y - half.y + cell.y * (2 * y + 1), 0f);
-                var hits = Physics.BoxCastAll(eye.MultiplyPoint3x4(start), cell, forward, eye.rotation, length, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+                int count = Scan.Box(eye.MultiplyPoint3x4(start), cell, forward, eye.rotation, length);
                 float wall = float.PositiveInfinity;
-                foreach (var hit in hits)
-                    if (IsWall(hit.collider)) wall = Mathf.Min(wall, hit.distance);
+                for (int i = 0; i < count; i++)
+                    if (Scan.Hits[i].distance < wall && Scan.IsScenery(Scan.Hits[i].collider)) wall = Scan.Hits[i].distance;
                 depth = Mathf.Max(depth, Mathf.Min(wall, length) + Thin);
-                foreach (var hit in hits)
-                    if (hit.distance <= wall && hit.collider.GetComponentInParent<Enemy>() != null) touched.Add(hit.collider);
+                for (int i = 0; i < count; i++)
+                    if (Scan.Hits[i].distance <= wall && Scan.Hits[i].collider.GetComponentInParent<Enemy>() != null) touched.Add(Scan.Hits[i].collider);
             }
         return touched;
     }
-
-    // Anything solid except enemies, items and the player.
-    private bool IsWall(Collider other) =>
-        !other.transform.IsChildOf(transform) && other.GetComponentInParent<Enemy>() == null && other.GetComponentInParent<Item>() == null;
 }

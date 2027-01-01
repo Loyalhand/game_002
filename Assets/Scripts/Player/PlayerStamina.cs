@@ -15,7 +15,7 @@ public class PlayerStamina : MonoBehaviour
     {
         stats = GetComponent<PlayerStats>();
         stamina = stats.MaxStamina;
-        BuildBar();
+        fill = Ui.MakeBar(Ui.MakeCanvas("StaminaHud", -1), Color.white, 40f, 18f);
     }
 
     // True from running out until stamina reaches the recovery threshold.
@@ -41,32 +41,7 @@ public class PlayerStamina : MonoBehaviour
         stamina = Mathf.Min(stamina, stats.MaxStamina);
         if (stamina >= stats.MaxStamina * stats.recoveryThreshold) exhausted = false;
 
-        fill.rectTransform.anchorMax = new Vector2(stamina / stats.MaxStamina, 1f);
+        Ui.Fill(fill, stamina / stats.MaxStamina);
         fill.color = exhausted ? new Color(0.85f, 0.25f, 0.2f) : new Color(0.95f, 0.75f, 0.2f);
-    }
-
-    private void BuildBar()
-    {
-        var canvas = new GameObject("StaminaHud", typeof(Canvas), typeof(CanvasScaler));
-        var settings = canvas.GetComponent<Canvas>();
-        settings.renderMode = RenderMode.ScreenSpaceOverlay;
-        settings.sortingOrder = -1; // Draw behind the settings menu.
-        var scaler = canvas.GetComponent<CanvasScaler>();
-        scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-        scaler.referenceResolution = new Vector2(1920, 1080);
-        scaler.matchWidthOrHeight = 0.5f;
-
-        var back = new GameObject("Background", typeof(Image)).GetComponent<Image>();
-        back.transform.SetParent(canvas.transform, false);
-        back.color = new Color(0f, 0f, 0f, 0.6f);
-        var rect = back.rectTransform;
-        rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(0.5f, 0f);
-        rect.anchoredPosition = new Vector2(0f, 40f);
-        rect.sizeDelta = new Vector2(400f, 18f);
-
-        fill = new GameObject("Fill", typeof(Image)).GetComponent<Image>();
-        fill.transform.SetParent(back.transform, false);
-        fill.rectTransform.anchorMin = Vector2.zero;
-        fill.rectTransform.offsetMin = fill.rectTransform.offsetMax = Vector2.zero;
     }
 }

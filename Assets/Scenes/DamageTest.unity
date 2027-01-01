@@ -2661,9 +2661,12 @@ GameObject:
   m_Component:
   - component: {fileID: 1468873468}
   - component: {fileID: 1468873467}
-  - component: {fileID: 1468873466}
   - component: {fileID: 1468873465}
   - component: {fileID: 1468873464}
+  - component: {fileID: 1468873469}
+  - component: {fileID: 1468873470}
+  - component: {fileID: 1468873472}
+  - component: {fileID: 1468873471}
   m_Layer: 0
   m_Name: Dummy
   m_TagString: Untagged
@@ -2685,7 +2688,6 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::Enemy
   enemyName: Dummy
   tier: 0
-  maxHealth: 100
 --- !u!23 &1468873465
 MeshRenderer:
   m_ObjectHideFlags: 0
@@ -2735,29 +2737,6 @@ MeshRenderer:
   m_SortingOrder: 0
   m_MaskInteraction: 0
   m_AdditionalVertexStreams: {fileID: 0}
---- !u!136 &1468873466
-CapsuleCollider:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1468873463}
-  m_Material: {fileID: 0}
-  m_IncludeLayers:
-    serializedVersion: 2
-    m_Bits: 0
-  m_ExcludeLayers:
-    serializedVersion: 2
-    m_Bits: 0
-  m_LayerOverridePriority: 0
-  m_IsTrigger: 0
-  m_ProvidesContacts: 0
-  m_Enabled: 1
-  serializedVersion: 2
-  m_Radius: 0.5
-  m_Height: 2
-  m_Direction: 1
-  m_Center: {x: 0, y: 0, z: 0}
 --- !u!33 &1468873467
 MeshFilter:
   m_ObjectHideFlags: 0
@@ -2781,6 +2760,97 @@ Transform:
   m_Children: []
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &1468873469
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1468873463}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 686919a2a2093ce40a9aedbb4e6aff93, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::EnemyStats
+  low:
+    strengthMultiplier: 1
+    dexterityMultiplier: 1
+    vitalityMultiplier: 1
+  medium:
+    strengthMultiplier: 1.5
+    dexterityMultiplier: 1.1
+    vitalityMultiplier: 1.5
+  high:
+    strengthMultiplier: 2
+    dexterityMultiplier: 1.2
+    vitalityMultiplier: 2.5
+  boss:
+    strengthMultiplier: 3
+    dexterityMultiplier: 0.9
+    vitalityMultiplier: 5
+  baseStrength: 10
+  baseDexterity: 10
+  baseVitality: 10
+  baseHealth: 100
+  killHeight: -20
+  baseSpeed: 3
+  turnSpeed: 360
+  gravity: 20
+  chaseRange: 12
+  stopDistance: 0.4
+  baseAttackDamage: 10
+  attackReach: 1
+  attackCooldown: 1.5
+  attackWindup: 0.5
+--- !u!114 &1468873470
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1468873463}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a3c195e70de24a44884105adfcd41f69, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::EnemyAttack
+--- !u!114 &1468873471
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1468873463}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 4c95eb7984117ea45bf02036fd6afeed, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::EnemyMovement
+--- !u!143 &1468873472
+CharacterController:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1468873463}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Height: 1.9999999
+  m_Radius: 0.49999997
+  m_SlopeLimit: 45
+  m_StepOffset: 0.3
+  m_SkinWidth: 0.02
+  m_MinMoveDistance: 0.001
+  m_Center: {x: 0, y: 0, z: 0}
 --- !u!1 &1798522996
 GameObject:
   m_ObjectHideFlags: 0

@@ -9,12 +9,14 @@ public abstract class Damageable : MonoBehaviour
     // Return false to ignore damage right now.
     protected virtual bool CanTakeDamage => true;
 
-    public void TakeDamage(float amount)
+    // Returns false if the damage was ignored.
+    public bool TakeDamage(float amount)
     {
-        if (amount <= 0f || Health <= 0f || !CanTakeDamage) return;
+        if (amount <= 0f || Health <= 0f || !CanTakeDamage) return false;
         Health = Mathf.Max(0f, Health - amount);
         OnDamaged();
         if (Health <= 0f) Die();
+        return true;
     }
 
     // Feedback such as a flash or a health bar.

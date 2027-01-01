@@ -2,8 +2,7 @@ using UnityEngine;
 using UnityEngine.Serialization;
 
 // A pick-up item with its own base damage. Any player class can equip it.
-[RequireComponent(typeof(Item))]
-public class Weapon : MonoBehaviour
+public class Weapon : Equipment
 {
     [SerializeField] private ClassType weaponClass = ClassType.Warrior;
     [Tooltip("Multiplied by the scaling below.")]
@@ -21,6 +20,7 @@ public class Weapon : MonoBehaviour
     [SerializeField, Min(0.1f)] private float reachMultiplier = 1f;
     [SerializeField, Min(0.05f)] private float cooldown = 0.5f;
 
+    public override EquipmentType Type => EquipmentType.Weapon;
     public float ReachMultiplier => reachMultiplier;
     public float Cooldown => cooldown;
     public ClassType WeaponClass => weaponClass;

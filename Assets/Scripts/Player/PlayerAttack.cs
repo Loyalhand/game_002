@@ -3,12 +3,13 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 
 // Left click hits every enemy touching the attack box in front of the camera. Walls block it.
-[RequireComponent(typeof(PlayerStats))]
+[RequireComponent(typeof(PlayerStats), typeof(PlayerEquipment))]
 public class PlayerAttack : MonoBehaviour
 {
     // Attack boxes start this far from the camera, or halfway along when the reach is short.
     private const float Near = 0.5f;
     private PlayerStats stats;
+    private PlayerEquipment equipment;
     private Camera view;
     private float nextAttack;
     private readonly HashSet<Collider> touched = new HashSet<Collider>();
@@ -25,23 +26,18 @@ public class PlayerAttack : MonoBehaviour
     public bool LastSwingHit { get; private set; }
     public float LastSwingTime { get; private set; } = float.NegativeInfinity;
 
-    // The weapon stays in the inventory while equipped.
-    public Weapon Equipped { get; private set; }
-
-    // Equipping the same weapon again puts it away.
-    public void Equip(Weapon weapon) => Equipped = Equipped == weapon ? null : weapon;
+    // Null means fists.
+    public Weapon Equipped => equipment.Weapon;
 
     private void Awake()
     {
         stats = GetComponent<PlayerStats>();
+        equipment = GetComponent<PlayerEquipment>();
         view = GetComponentInChildren<Camera>();
     }
 
     private void Update()
     {
-        // A dropped weapon becomes active again, so it is no longer equipped.
-        if (Equipped != null && Equipped.gameObject.activeSelf) Equipped = null;
-
         Mouse mouse = Mouse.current;
         // The cursor is only locked when no menu is using the mouse.
         if (mouse == null || GameConsole.IsOpen || Cursor.lockState != CursorLockMode.Locked) return;

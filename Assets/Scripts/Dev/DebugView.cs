@@ -264,7 +264,7 @@ public class DebugView : MonoBehaviour
     }
 
     private static string Kind(GameObject prefab) =>
-        prefab.GetComponent<Enemy>() != null ? "Enemy" : prefab.GetComponent<Weapon>() != null ? "Weapon" : "Item";
+        prefab.GetComponent<Enemy>() != null ? "Enemy" : prefab.TryGetComponent(out Equipment piece) ? piece.Type.ToString() : "Item";
 
     private void Spawn(GameObject prefab)
     {

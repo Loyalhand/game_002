@@ -7,7 +7,10 @@ public class Item : MonoBehaviour
     [TextArea] public string description = "";
     [Min(0f)] public float weight = 1f;
     public Color iconColor = Color.white;
+    [Tooltip("How many fit in one inventory slot. Weapons and other equipment never stack, whatever this says.")]
     [Min(1)] public int maxStack = 10;
+
+    public int StackLimit => TryGetComponent(out Equipment _) ? 1 : maxStack;
 
     private void Awake()
     {

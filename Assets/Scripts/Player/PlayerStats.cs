@@ -38,6 +38,9 @@ public class PlayerStats : MonoBehaviour
     [Tooltip("Experience needed to go from level 1 to 2. Level 2 to 3 needs twice this, 3 to 4 three times, and so on.")]
     [Min(1f)] public float baseExperienceToLevel = 100f;
     [Min(0)] public int pointsPerLevel = 1;
+    [Tooltip("Multiplies the experience gained from defeating enemies. 2 = double. Equipment adds to it.")]
+    [FormerlySerializedAs("experienceMultiplier")]
+    [Min(0f)] public float baseExperienceMultiplier = 1f;
 
     [Header("Attributes")]
     [Tooltip("Scales fist damage, and damage of weapons that use strength. 10 = base damage.")]
@@ -119,6 +122,15 @@ public class PlayerStats : MonoBehaviour
         return equipped.BaseDamage * scale / 10f;
     }
 
+    public float ExperienceMultiplier
+    {
+        get
+        {
+            if (equipment == null) TryGetComponent(out equipment);
+            return Mathf.Max(0f, baseExperienceMultiplier + (equipment != null ? equipment.ExperienceBonus : 0f));
+        }
+    }
+
     public float ExperienceToLevel => baseExperienceToLevel * level;
 
     // The attribute before class multipliers. Can be read or changed.
@@ -155,6 +167,7 @@ public class PlayerStats : MonoBehaviour
     public float WeightSpeed(float weight) => IsOverloaded(weight) ? overloadedSpeed : IsSlowed(weight) ? weightPenalty : 1f;
 
     private PlayerClass chosen;
+    private PlayerEquipment equipment;
 
     private ClassMultipliers Current
     {

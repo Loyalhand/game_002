@@ -28,6 +28,7 @@ public class PlayerLevel : MonoBehaviour
 
     public void GainExperience(float amount)
     {
+        amount *= stats.ExperienceMultiplier;
         if (!(amount > 0f)) return;
         Experience += amount;
         // One big reward can be worth several levels. Anything left over counts towards the next.

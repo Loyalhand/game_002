@@ -3,41 +3,41 @@ using UnityEngine.UI;
 
 // Health with a bar above the stamina bar. At zero the player respawns where they started.
 [RequireComponent(typeof(PlayerStats))]
-public class PlayerHealth : MonoBehaviour
+public class PlayerHealth : Damageable
 {
     private PlayerStats stats;
-    private float health;
     private Vector3 spawnPoint;
     private Image fill;
+
+    public override float MaxHealth => stats.MaxHealth;
+
+    // Dev view and safe zones block all damage.
+    protected override bool CanTakeDamage => !DebugView.IsActive && !SafeZone.IsSafe(transform.position);
 
     private void Awake()
     {
         stats = GetComponent<PlayerStats>();
-        health = stats.MaxHealth;
+        Health = MaxHealth;
         spawnPoint = transform.position;
         BuildBar();
     }
 
     public void Refill()
     {
-        health = stats.MaxHealth;
+        Health = MaxHealth;
         UpdateBar();
     }
 
-    public float Missing => Mathf.Max(0f, stats.MaxHealth - health);
+    public float Missing => Mathf.Max(0f, MaxHealth - Health);
 
-    public void TakeDamage(float amount)
-    {
-        if (DebugView.IsActive || amount <= 0f || SafeZone.IsSafe(transform.position)) return;
-        health -= amount;
-        if (health <= 0f) Respawn();
-        else UpdateBar();
-    }
+    protected override void OnDamaged() => UpdateBar();
+
+    protected override void Die() => Respawn();
 
     public void Heal(float amount)
     {
         if (DebugView.IsActive || amount <= 0f) return;
-        health = Mathf.Min(stats.MaxHealth, health + amount);
+        Health = Mathf.Min(MaxHealth, Health + amount);
         UpdateBar();
     }
 
@@ -59,13 +59,13 @@ public class PlayerHealth : MonoBehaviour
         transform.position = spawnPoint;
         controller.enabled = true;
         if (TryGetComponent(out PlayerMovement movement)) movement.StopFalling();
-        if (!DebugView.IsActive) health = stats.MaxHealth;
+        if (!DebugView.IsActive) Health = MaxHealth;
         UpdateBar();
     }
 
     private void UpdateBar()
     {
-        fill.rectTransform.anchorMax = new Vector2(Mathf.Clamp01(health / stats.MaxHealth), 1f);
+        fill.rectTransform.anchorMax = new Vector2(Mathf.Clamp01(Health / MaxHealth), 1f);
     }
 
     private void BuildBar()
